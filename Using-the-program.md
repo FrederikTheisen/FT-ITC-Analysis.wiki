@@ -11,6 +11,8 @@ Concentrations, temperature, and other experiment attributes can be edited in th
 FT-ITC Analysis is capable of reading the following file types:
 * Raw `.itc` files from MicroCal-style calorimeters (including Malvern Panalytical).
 * TA Instruments exports in `.TA` format from TA NanoAnalyze.
+* PEAQ-ITC `.apj` files containing data and analysis.
+* Origin `.dat` integrated peaks data.
 * FT-ITC Analysis project files (`.ftitc`).
 
 Once loaded, datasets behave the same in the application independent of instrument type. FT-ITC Analysis does not modify raw data files.
