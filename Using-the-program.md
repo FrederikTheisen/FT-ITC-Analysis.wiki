@@ -172,7 +172,7 @@ During a syringe reload, assumptions about mixing between the syringe stem and t
 # Technical Aspects
 
 ## Fitting Algorithms and Error Estimation
-Model fitting in FT-ITC Analysis is based on nonlinear optimization of model parameters against integrated heats. Injection uncertainties (see *Injection Error Estimation*) can be used for weighting, so injections with larger uncertainty contribute less strongly to the objective function.
+Model fitting in FT-ITC Analysis is based on nonlinear optimization of model parameters against integrated heats. Injection uncertainties (see [Injection Error Estimation](https://github.com/FrederikTheisen/FT-ITC-Analysis/wiki/Using-the-program#injection-error-estimation)) can be used for weighting, so injections with larger uncertainty contribute less strongly to the objective function.
 
 Error estimates may be reported for fitted parameters depending on model and analysis mode (single vs multi vs global) and the selected estimation method.
 
