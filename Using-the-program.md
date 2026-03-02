@@ -16,7 +16,7 @@ FT-ITC Analysis is capable of reading the following file types:
 * FT-ITC Analysis project files (`.ftitc`).
 
 Once loaded, datasets behave the same in the application independent of instrument type. FT-ITC Analysis does not modify raw data files.
-After import, the raw file is parsed and stored in the current project/session. Moving or renaming the original raw file does not affect datasets that are already loaded. To make a project portable across computers, save it as a `.ftitc` file (see *Saved File Format*).
+After import, the raw file is parsed and stored in the current project/session. Moving or renaming the original raw file does not affect datasets that are already loaded. To make a project portable across computers, save it as a `.ftitc` file (see [Saved File Format](https://github.com/FrederikTheisen/FT-ITC-Analysis/wiki/Using-the-program#saved-file-format)).
 Species concentration in the cell and dilution from injection volume is handled as described by MicroCal:
 
 $$
