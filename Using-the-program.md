@@ -3,7 +3,7 @@ This page provides an overview of the FT-ITC Analysis workflow: loading data, pr
 
 ## Loading Data
 FT-ITC Analysis is designed to work with raw ITC data and support the full workflow from import to publication-quality figures.
-When the program opens, you can either browse for files using `ENTER` or load the most recently used project/data file using `SPACE`. After loading, inspect the dataset in the **Overview** tab. The overview shows experiment metadata such as instrument information, experiment date and duration, and cell/syringe concentrations.
+When the program opens, you can either browse for files using `ENTER` or load the most recently used project/data file(s) using `SPACE`. After loading, inspect the dataset in the **Overview** tab. The overview shows experiment metadata such as instrument information, experiment date and duration, and cell/syringe concentrations.
 
 Concentrations, temperature, and other experiment attributes can be edited in the experiment details view.
 
