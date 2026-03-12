@@ -75,7 +75,7 @@ $$
 \sigma_{q,i,int} = \sigma_{p,i} \cdot \Delta t \cdot \sqrt{N_{int,eff}}
 $$
 
-Here, $\sigma_{p,i}$ is the baseline RMS noise level estimated from non-integrated points surrounding injection $i$, $∆t$ is the sampling interval, and $N_{int,eff}$ is an effective number of integrated samples. $N_{int,eff}$ is based on the actual number of integrated samples ($N_{int}$), adjusted to compensate for autocorrelation in the baseline noise.
+Here, $\sigma_{p,i}$ is the baseline RMS noise level estimated from non-integrated points surrounding injection $i$, $∆t$ is the sampling interval, and $N_{int,eff}$ is the effective number of integrated samples. $N_{int,eff}$ is based on the actual number of integrated samples ($N_{int}$), adjusted to compensate for autocorrelation in the baseline noise.
 
 Baseline level contribution:
 
@@ -83,7 +83,8 @@ $$
 \sigma_{q,i,bl} = \sigma_{p,i} \cdot \frac {T_{int}} {\sqrt{N_{bl,eff}}}
 $$
 
-Here, $T_{int}$ is the integration length (seconds), and $N_{bl,eff}$ is an effective number of baseline samples used to estimate the baseline level. As above, $N_{bl,eff}$ is adjusted to compensate for autocorrelation in the baseline noise.
+Here, $T_{int}$ is the integration length (seconds), and $N_{bl,eff}$ is the effective number of baseline samples used to estimate the baseline level. As above, $N_{bl,eff}$ is adjusted to compensate for autocorrelation in the baseline noise.
+These error can be propagated into the fitting as a residual weight in the objective function.
 
 ## Analyzing Data
 Model fitting is performed in the **Analysis** tab. FT-ITC Analysis currently supports four models:
