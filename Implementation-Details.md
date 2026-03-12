@@ -1,6 +1,7 @@
 This section contains the code used to perform the specific task. The code shown will be simplified for readability and to remove exception handling. The page is currently up to date with FT-ITC Analysis version 1.7.
 
-# Integrated Peak Errors
+# Peak Integration
+## The Integration Math
 Each injection is associated with an integrated peak. Peak integration is performed using rectangular integration by summing the product of the time step and the baseline-adjusted differential power.
 
     public void Integrate()
@@ -24,6 +25,7 @@ Each injection is associated with an integrated peak. Peak integration is perfor
         SetPeakArea(peakarea);
     }
 
+## Peak Integration Errors
 The associated errors are calculated using the following code. The `Statistics` methods can be found [here](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/9c08d9a8932650274f18ab676e380bb059c9ec20/AppClasses/Math/Statistics.cs).
 
     private double EstimateError2()
@@ -67,6 +69,7 @@ The associated errors are calculated using the following code. The `Statistics` 
 
         return Math.Sqrt(sigma_q * sigma_q + sigma_q_bl * sigma_q_bl);
     }
+## Buffer Subtraction
 
 # Models
 ## One-Set-Of-Sites
