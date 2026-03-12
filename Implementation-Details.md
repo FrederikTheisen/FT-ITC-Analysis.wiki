@@ -24,7 +24,7 @@ Each injection is associated with an integrated peak. Peak integration is perfor
         SetPeakArea(peakarea);
     }
 
-The associated errors are calculated using the following code. The `Statistics` method can be found [here](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/9c08d9a8932650274f18ab676e380bb059c9ec20/AppClasses/Math/Statistics.cs).
+The associated errors are calculated using the following code. The `Statistics` methods can be found [here](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/9c08d9a8932650274f18ab676e380bb059c9ec20/AppClasses/Math/Statistics.cs).
 
     private double EstimateError2()
     {
