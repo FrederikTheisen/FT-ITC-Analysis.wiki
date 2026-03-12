@@ -1,7 +1,7 @@
 This section contains the code used to perform the specific task. The code shown will be simplified for readability and to remove exception handling. The page is currently up to date with FT-ITC Analysis version 1.7.
 
 # Integrated Peak Errors
-Each injection is associated with an integrated peak. Peak integration is performed using trapezoidal integration by summing the product of the time step and the baseline-adjusted differential power.
+Each injection is associated with an integrated peak. Peak integration is performed using rectangular integration by summing the product of the time step and the baseline-adjusted differential power.
 
     public void Integrate()
     {
