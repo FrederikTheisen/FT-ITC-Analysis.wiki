@@ -1,6 +1,7 @@
 This section contains the code used to perform the specific task. The code shown will be simplified for readability and to remove exception handling. The page is currently up to date with FT-ITC Analysis version 1.7.
 
 # Peak Integration
+In depth explanation of the code and math related to determining the peak integrals.
 ## The Integration Math
 Each injection is associated with an integrated peak. Peak integration is performed using rectangular integration by summing the product of the time step and the baseline-adjusted differential power.
 
@@ -26,6 +27,7 @@ Each injection is associated with an integrated peak. Peak integration is perfor
     }
 
 ## Peak Integration Errors
+When performing the peak integration, an estimated error is also provided.
 The associated errors are calculated using the following code. The `Statistics` methods can be found [here](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/9c08d9a8932650274f18ab676e380bb059c9ec20/AppClasses/Math/Statistics.cs).
 
     private double EstimateError2()
