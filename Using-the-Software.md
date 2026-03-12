@@ -37,7 +37,7 @@ Datasets and analysis results can be removed from the current project by clickin
 ## Processing Data
 Processing is the first step in ITC analysis. It consists of defining the baseline and the integration region for each injection.
 
-Integrated heats are calculated by numerical integration of the baseline-corrected thermogram over the selected integration window (trapezoidal integration of power over time).
+Integrated heats are calculated by numerical integration of the baseline-corrected thermogram over the selected integration window (rectangular integration of power over time).
 
 In the **Processing** view, you can zoom using the control in the lower-left corner or by dragging a zoom region. To focus on a specific injection, double-click within its injection scope (the period from injection start until the next injection).
 
