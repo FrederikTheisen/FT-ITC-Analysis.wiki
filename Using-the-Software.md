@@ -84,7 +84,7 @@ $$
 $$
 
 Here, $T_{int}$ is the integration length (seconds), and $N_{bl,eff}$ is the effective number of baseline samples used to estimate the baseline level. As above, $N_{bl,eff}$ is adjusted to compensate for autocorrelation in the baseline noise.
-These error can be propagated into the fitting as a residual weight in the objective function.
+These integrated peak errors can be propagated into the fitting as a residual weight in the objective function, resulting in a fit that puts less weight on data points with poor baseline.
 
 ## Analyzing Data
 Model fitting is performed in the **Analysis** tab. FT-ITC Analysis currently supports four models:
