@@ -74,6 +74,66 @@ The associated errors are calculated using the following code. The `Statistics` 
 ## Buffer Subtraction
 
 # Models
+The analysis models are implemented using an inherited structure with a `Model` class that handles the loss function and various other tasks.
+
+    public double LossFunction(double[] parameters, bool errorweighted)
+    {
+        ApplyParameters(parameters);
+
+        double loss = 0;
+
+        foreach (var inj in Data.Injections.Where(i => i.Include))
+        {
+            var res = Residual(inj);
+
+            if (errorweighted) res /= Math.Max(inj.SD, 1);
+
+            loss += res * res;
+        }
+
+        return loss;
+    }
+
+    public double Residual(InjectionData inj) => inj.PeakArea - Evaluate(inj.ID, withoffset: true);
+
+In addition to the loss function, a GetDeltaHeat function is defined which takes a model specific GetHeatContent function and determines the current and previous system state. This method also implements the delta heat displaced volume correction as described by MicroCal.
+
+    protected double DeltaHeatFromHeatContent(int injectionIndex, Func<double, double, double> heatContent)
+    {
+        var inj = Data.Injections[injectionIndex];
+
+        var Qi = heatContent(inj.ActualCellConcentration, inj.ActualTitrantConcentration);
+
+        // Get the previous state of the system (before the current injection)
+        var (cmPrev, clPrev) = GetReferencePreStateConcentrations(injectionIndex);
+        var Qprev = heatContent(cmPrev, clPrev);
+
+        // Common “dQi correction”
+        return Qi + (inj.Volume / Data.CellVolume) * ((Qi + Qprev) / 2.0) - Qprev;
+    }
+
+The code for the model specific GetHeatContent method is given below.
+
+### Syringe Correction Mode
+ITC fitting models contain two related but distinct ideas that are often conflated in practice: true binding stoichiometry and apparent stoichiometry arising from concentration error. In the traditional MicroCal-style interpretation, the fitted stoichiometry parameter 
+N is associated primarily with the reagent in the cell and therefore absorbs cell-side concentration errors. Under that interpretation, fitted affinity and enthalpy remain sensitive to error in the syringe concentration.
+
+FT-ITC Analysis also supports an alternative parameterization, referred to as *syringe correction mode*, in which the fitted correction factor is applied to the syringe-side titrant concentration instead. This does not alter the integrated heats or the dilution bookkeeping itself; it changes which concentration term is allowed to absorb the apparent stoichiometric mismatch during fitting. The distinction is useful because concentration uncertainty in the cell and concentration uncertainty in the syringe do not propagate through the fit in the same way.
+
+The implementation of the option follows this pattern:
+
+    double GetHeatContent(double cellConc, double titrantConc, double n, double H, double K)
+    {
+        var factor_cell = UseSyringeCorrectionMode ? ModelOptions[FixedStoichiometry] : n;
+        var factor_syringe = UseSyringeCorrectionMode ? n : 1;
+
+        var cell_site_concentration = factor_cell * cellConc;
+        var effective_titrant_concentration = factor_syringe * titrantConc;
+        ...
+
+        return dQ;
+    }
+
 ## One-Set-Of-Sites
 ## Two-Sets-Of-Sites
 ## Competitive Binding
