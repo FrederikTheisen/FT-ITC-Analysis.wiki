@@ -99,6 +99,12 @@ All models are implemented as described by MicroCal in their documentation.
 ### Single-Experiment Analysis
 The default workflow is to analyze one experiment at a time. Select a model, set fitting options, and provide initial parameter guesses. Injections can be excluded prior to fitting (for example, the first injection or injections with obvious artifacts).
 
+### Syringe Correction Mode
+
+In most ITC workflows, a fitted N-value is interpreted in the traditional MicroCal-style way: it mainly compensates for uncertainty in the effective concentration of the species placed in the cell. This is often reasonable, but it is not the only possible source of concentration error.
+
+*Syringe correction mode* is intended for cases where the main uncertainty is instead in the concentration of the material loaded in the syringe. When this mode is enabled, the fitted stoichiometry term is replaced by a correction factor which is interpreted as a correction of the syringe-side titrant concentration during fitting rather than as a correction of the cell-side concentration. The parameter is reported as $α_{syringe}$.
+
 ### Multi-Experiment Analysis
 You can analyze multiple experiments at the same time using the **Multiple Experiments** mode. In this mode, all included datasets are analyzed in parallel and a combined analysis result is added to the data list.
 
