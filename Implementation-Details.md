@@ -122,6 +122,8 @@ FT-ITC Analysis also supports an alternative parameterization, referred to as *s
 
 The implementation of the option follows this pattern:
 
+    bool UseSyringeCorrectionMode => ModelOptions[UseSyringeActiveFraction];
+
     double GetHeatContent(double cellConc, double titrantConc, double n, double H, double K)
     {
         var factor_cell = UseSyringeCorrectionMode ? ModelOptions[FixedStoichiometry] : n;
@@ -135,8 +137,198 @@ The implementation of the option follows this pattern:
     }
 
 ## One-Set-Of-Sites
+    public override double Evaluate(int injectionindex, bool withoffset = true)
+    {
+        double logK = Parameters[Affinity1];
+        double K = Math.Pow(10.0, logK);
+
+        var dQ = GetDeltaHeat(
+                injectionindex,
+                Parameters[Nvalue1],
+                Parameters[Enthalpy1],
+                K);
+
+        if (withoffset) return dQ + Parameters[Offset]* Data.Injections[injectionindex].InjectionMass;
+        else return dQ;
+    }
+
+    double GetDeltaHeat(int i, double n, double H, double K)
+    {
+        return DeltaHeatFromHeatContent(i, (cm, cl) => GetHeatContent(cm, cl, n, H, K));
+    }
+
+    double GetHeatContent(double cellConc, double titrantConc, double n, double H, double K)
+    {
+        double nc = UseSyringeCorrectionMode ? ModelOptions[FixedStoichiometry] : n;
+        double ns = UseSyringeCorrectionMode ? n : 1;
+
+        var ncell = nc * cellConc;
+        var ntit = ns * titrantConc;
+        var first = (ncell * H * Data.CellVolume) / 2.0;
+        var XnM = ntit / ncell;
+        var nKM = 1.0 / (K * ncell);
+        var square = (1.0 + XnM + nKM);
+        var root = (square * square) - 4.0 * XnM;
+
+        return first * (1 + XnM + nKM - Math.Sqrt(root));
+    }
 ## Two-Sets-Of-Sites
+    double K1;
+    double K2;
+    double Kd1;
+    double Kd2;
+    double N1;
+    double N2;
+
+    double GetDeltaHeat(int i)
+    {
+        K1 = Math.Pow(10, Parameters[Affinity1]);
+        K2 = Math.Pow(10, Parameters[Affinity2]);
+        Kd1 = 1 / K1;
+        Kd2 = 1 / K2;
+        N1 = GetSiteStoichiometry1();
+        N2 = GetSiteStoichiometry2();
+
+        return DeltaHeatFromHeatContent(i, (cm, cl) => GetHeatContent(cm, cl));
+    }
+
+    double GetHeatContent(double cellConc, double titrantConc)
+    {
+        var titrant = titrantConc * GetSyringeFactor();
+
+        var p = Kd1 + Kd2 + (N1 + N2) * cellConc - titrant;
+        var q = (Kd2 * N1 + Kd1 * N2) * cellConc - (Kd1 + Kd2) * titrant + Kd1 * Kd2;
+        var r = -titrant * Kd1 * Kd2;
+
+        var x = FindFreeTitrant(p, q, r, titrant * 0.05);
+
+        var theta1 = (K1 * x) / (K1 * x + 1);
+        var theta2 = (K2 * x) / (K2 * x + 1);
+
+        return cellConc * Data.CellVolume *
+                (N1 * theta1 * Parameters[Enthalpy1] +
+                N2 * theta2 * Parameters[Enthalpy2]);
+    }
+
+    double FindFreeTitrant(double p, double q, double r, double guess)
+    {
+        bool b = MathNet.Numerics.RootFinding.RobustNewtonRaphson.TryFindRoot(
+            (x) => x * x * x + x * x * p + x * q + r,
+            (x) => 3 * x * x + 2 * x * p + q,
+            lowerBound: 0, upperBound: 1e-3,
+            accuracy: 1e-32, maxIterations: 500, subdivision: 20,
+            out double root);
+
+        return root;
+    }
 ## Competitive Binding
+    public override double Evaluate(int injectionindex, bool withoffset = true)
+    {
+        // Extract the fitted parameters for the titrated ligand (A)
+        double n = Parameters[Nvalue1];                   // number of binding sites per macromolecule
+        double dH_A = Parameters[Enthalpy1];              // binding enthalpy of ligand A (J/mol)
+        double K_A = Math.Pow(10, Parameters[Affinity1]); // association constant of ligand A (1/M)
+
+        // Compute the reaction heat for this injection using the exact competitive binding model
+        double dQ = GetDeltaHeatCompetitive(injectionindex, n, dH_A, K_A);
+
+        // Add the baseline/dilution offset term if requested
+        if (withoffset)
+        {
+            dQ += Parameters[Offset].Value * Data.Injections[injectionindex].InjectionMass;
+        }
+
+        return dQ;
+    }
+
+    double GetDeltaHeatCompetitive(int i, double n, double H_A, double K_A)
+    {
+        return DeltaHeatFromHeatContent(i, (cm, cl) => GetHeatContentCompetitive(cm, cl, n, H_A, K_A));
+    }
+
+    double GetHeatContentCompetitive(double cellConc, double titrantConc, double nOrFactor, double H_A, double K_A)
+    {
+        // If the macromolecule concentration is zero, there can be no heat content
+        if (cellConc <= 0 || nOrFactor <= 0) return 0.0;
+
+        var stoich = UseSyringeCorrectionMode ? ModelOptions[FixedStoichiometry] : nOrFactor;
+        var titrant = UseSyringeCorrectionMode ? nOrFactor * titrantConc : titrantConc;
+
+        // Retrieve parameters for the pre‑bound ligand (B)
+        double K_B = Math.Pow(10, ModelOptions[PreboundLigandAffinity]);    // association constant of ligand B
+        double dH_B = ModelOptions[PreboundLigandEnthalpy];                 // binding enthalpy of ligand B (J/mol)
+        double B_0 = ModelOptions[AttributeKey.PreboundLigandConc].ParameterValue;                      // initial concentration of ligand B (M)
+
+        // Compute the stoichiometric ratios rA and rB.  For a multivalent protein with stoich
+        // identical and independent binding sites, [P]_0 in the theory of Sigurskjold is
+        // replaced by stoich·[P]_0. Consequently, rA = [A]_0 / (n·[P]_0) and rB = [B]_0 /(stoich·[P]_0).
+        // The ratio rB remains constant during the titration because both [B]_0 and [P]_0
+        // are diluted by the same factor upon each injection.
+        double rA;
+        double rB;
+
+        // stoich·[P]_0 is the concentration of binding sites in the cell at this injection
+        double nP = stoich * cellConc;
+        if (nP <= 0) return 0.0;
+
+        rA = titrant / nP;
+
+        // rB is based on initial concentrations in the cell: [B]_0,initial and [P]_0,initial (Data.CellConcentration)
+        // Both are diluted equally during titration so the ratio stays constant
+        double nP_initial = stoich * Data.CellConcentration;
+        if (nP_initial > 0) rB = B_0 / nP_initial;
+        else rB = 0;
+
+
+        // Compute the dimensionless parameters cA = K_A·stoich·[P]_0 and cB = K_B·stoich·[P]_0
+        double cA = K_A * nP;
+        double cB = K_B * nP;
+
+        // Guard against non‑physical values
+        if (cA <= 0 || cB <= 0) return 0.0;
+
+        // Coefficients of the cubic equation xP^3 + a xP^2 + b xP + c = 0
+        double a = (1.0 / cA) + (1.0 / cB) + rA + rB - 1.0;
+        double b = (rA - 1.0) / cB + (rB - 1.0) / cA + (1.0 / (cA * cB));
+        double c = -1.0 / (cA * cB);
+
+        // Compute the discriminant parameters for the trigonometric solution of the cubic
+        // If discriminant is negative, numerical errors may dominate; clamp to zero
+        double discriminant = Math.Max(0.0, a * a - 3.0 * b);
+        
+        // Compute the argument of the arccosine in the solution. Clamp the argument to
+        // [−1,1] to avoid NaNs due to floating point rounding.
+        double numerator = -2.0 * a * a * a + 9.0 * a * b - 27.0 * c;
+        double denominator = 2.0 * Math.Sqrt(discriminant * discriminant * discriminant);
+        double argu;
+        if (denominator == 0.0) argu = 1.0;
+        else
+        {
+            argu = numerator / denominator;
+            argu = Math.Max(-1.0, Math.Min(1.0, argu));
+        }
+
+        double u = Math.Acos(argu);
+
+        // Only one root in (0,1) is physically meaningful. The trigonometric solution
+        // provides the real root corresponding to the free protein fraction xP.
+        double xP = (2 * Math.Sqrt(discriminant) * Math.Cos(u / 3.0) - a) / 3.0;   //(2.0 * Q * Math.Cos(u / 3.0) - a) / 3.0;
+
+        // Enforce physical bounds on xP
+        if (xP < 0.0) xP = 0.0;
+        if (xP > 1.0) xP = 1.0;
+
+        // Compute mole fractions of A‑bound and B‑bound protein
+        double denomA = (1.0 / cA) + xP;
+        double denomB = (1.0 / cB) + xP;
+        double xPA = (denomA > 0.0) ? (rA * xP) / denomA : 0.0;
+        double xPB = (denomB > 0.0) ? (rB * xP) / denomB : 0.0;
+
+        // Compute the heat content. For stoich identical sites, multiply by stoich·[P]_0 and cell volume
+        double heat = Data.CellVolume * stoich * cellConc * (H_A * xPA + dH_B * xPB);
+
+        return heat;
+    }
 ## Dissociation
 ## Global Fitting
 
