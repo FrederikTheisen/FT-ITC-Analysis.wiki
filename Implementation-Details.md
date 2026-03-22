@@ -133,7 +133,7 @@ The implementation of the option follows this pattern:
         var effective_titrant_concentration = factor_syringe * titrantConc;
         ...
 
-        return dQ;
+        return Q;
     }
 
 ## One-Set-Of-Sites
