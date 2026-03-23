@@ -248,9 +248,6 @@ The implementation of the option follows this pattern:
 
     double GetHeatContentCompetitive(double cellConc, double titrantConc, double nOrFactor, double H_A, double K_A)
     {
-        // If the macromolecule concentration is zero, there can be no heat content
-        if (cellConc <= 0 || nOrFactor <= 0) return 0.0;
-
         var stoich = UseSyringeCorrectionMode ? ModelOptions[FixedStoichiometry] : nOrFactor;
         var titrant = UseSyringeCorrectionMode ? nOrFactor * titrantConc : titrantConc;
 
@@ -264,28 +261,18 @@ The implementation of the option follows this pattern:
         // replaced by stoich·[P]_0. Consequently, rA = [A]_0 / (n·[P]_0) and rB = [B]_0 /(stoich·[P]_0).
         // The ratio rB remains constant during the titration because both [B]_0 and [P]_0
         // are diluted by the same factor upon each injection.
-        double rA;
-        double rB;
-
         // stoich·[P]_0 is the concentration of binding sites in the cell at this injection
         double nP = stoich * cellConc;
-        if (nP <= 0) return 0.0;
-
-        rA = titrant / nP;
+        double rA = titrant / nP;
 
         // rB is based on initial concentrations in the cell: [B]_0,initial and [P]_0,initial (Data.CellConcentration)
         // Both are diluted equally during titration so the ratio stays constant
         double nP_initial = stoich * Data.CellConcentration;
-        if (nP_initial > 0) rB = B_0 / nP_initial;
-        else rB = 0;
-
+        double rB = B_0 / nP_initial;
 
         // Compute the dimensionless parameters cA = K_A·stoich·[P]_0 and cB = K_B·stoich·[P]_0
         double cA = K_A * nP;
         double cB = K_B * nP;
-
-        // Guard against non‑physical values
-        if (cA <= 0 || cB <= 0) return 0.0;
 
         // Coefficients of the cubic equation xP^3 + a xP^2 + b xP + c = 0
         double a = (1.0 / cA) + (1.0 / cB) + rA + rB - 1.0;
@@ -293,20 +280,12 @@ The implementation of the option follows this pattern:
         double c = -1.0 / (cA * cB);
 
         // Compute the discriminant parameters for the trigonometric solution of the cubic
-        // If discriminant is negative, numerical errors may dominate; clamp to zero
-        double discriminant = Math.Max(0.0, a * a - 3.0 * b);
+        double discriminant = a * a - 3.0 * b;
         
-        // Compute the argument of the arccosine in the solution. Clamp the argument to
-        // [−1,1] to avoid NaNs due to floating point rounding.
+        // Compute the argument of the arccosine in the solution. 
         double numerator = -2.0 * a * a * a + 9.0 * a * b - 27.0 * c;
         double denominator = 2.0 * Math.Sqrt(discriminant * discriminant * discriminant);
-        double argu;
-        if (denominator == 0.0) argu = 1.0;
-        else
-        {
-            argu = numerator / denominator;
-            argu = Math.Max(-1.0, Math.Min(1.0, argu));
-        }
+        double argu = numerator / denominator;
 
         double u = Math.Acos(argu);
 
