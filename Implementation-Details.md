@@ -254,14 +254,15 @@ The implementation of the option follows this pattern:
         // Retrieve parameters for the pre‑bound ligand (B)
         double K_B = Math.Pow(10, ModelOptions[PreboundLigandAffinity]);    // association constant of ligand B
         double dH_B = ModelOptions[PreboundLigandEnthalpy];                 // binding enthalpy of ligand B (J/mol)
-        double B_0 = ModelOptions[AttributeKey.PreboundLigandConc].ParameterValue;                      // initial concentration of ligand B (M)
+        double B_0 = ModelOptions[PreboundLigandConc];                      // initial concentration of ligand B (M)
 
-        // Compute the stoichiometric ratios rA and rB.  For a multivalent protein with stoich
+        // Compute the stoichiometric ratios rA and rB.  For a multivalent protein with n
         // identical and independent binding sites, [P]_0 in the theory of Sigurskjold is
-        // replaced by stoich·[P]_0. Consequently, rA = [A]_0 / (n·[P]_0) and rB = [B]_0 /(stoich·[P]_0).
+        // replaced by n·[P]_0. Consequently, rA = [A]_0 / (n·[P]_0) and rB = [B]_0 /(n·[P]_0).
         // The ratio rB remains constant during the titration because both [B]_0 and [P]_0
         // are diluted by the same factor upon each injection.
-        // stoich·[P]_0 is the concentration of binding sites in the cell at this injection
+        
+        // stoich·[P] is the concentration of binding sites in the cell at this injection
         double nP = stoich * cellConc;
         double rA = titrant / nP;
 
@@ -280,22 +281,18 @@ The implementation of the option follows this pattern:
         double c = -1.0 / (cA * cB);
 
         // Compute the discriminant parameters for the trigonometric solution of the cubic
-        double discriminant = a * a - 3.0 * b;
+        double d = a * a - 3.0 * b;
         
         // Compute the argument of the arccosine in the solution. 
         double numerator = -2.0 * a * a * a + 9.0 * a * b - 27.0 * c;
-        double denominator = 2.0 * Math.Sqrt(discriminant * discriminant * discriminant);
+        double denominator = 2.0 * Math.Sqrt(d * d * d);
         double argu = numerator / denominator;
 
         double u = Math.Acos(argu);
 
         // Only one root in (0,1) is physically meaningful. The trigonometric solution
         // provides the real root corresponding to the free protein fraction xP.
-        double xP = (2 * Math.Sqrt(discriminant) * Math.Cos(u / 3.0) - a) / 3.0;   //(2.0 * Q * Math.Cos(u / 3.0) - a) / 3.0;
-
-        // Enforce physical bounds on xP
-        if (xP < 0.0) xP = 0.0;
-        if (xP > 1.0) xP = 1.0;
+        double xP = (2 * Math.Sqrt(d) * Math.Cos(u / 3.0) - a) / 3.0;   //(2.0 * Q * Math.Cos(u / 3.0) - a) / 3.0;
 
         // Compute mole fractions of A‑bound and B‑bound protein
         double denomA = (1.0 / cA) + xP;
