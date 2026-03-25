@@ -5,7 +5,7 @@ FT-ITC Analysis is a macOS desktop application for processing, analysis, and pre
 ### What you can do with it
 
 * **Work on your own computer:** analyse ITC data outside of the laboratory, in the office or while on the move.
-* **Import from multiple sources:** read raw data from MicroCal-style instruments, exports from TA Instruments, PEAQ-ITC save files, and integrated heats from Origin.
+* **Import from multiple sources:** read raw data from MicroCal-style instruments (`.itc`), exports from TA Instruments (`.ta`), PEAQ-ITC save files (`.apj`), and integrated heats from Origin (`.dat`).
 * **Process data:** baseline handling and injection integration with automated tools and manual editing where needed.
 * **Fit models:** single-experiment fitting and global optimisation across multiple experiments, including optional temperature-dependent constraints (e.g., van ’t Hoff relations and ΔCp where applicable).
 * **Export figures:** generate publication-ready plots in the classic calorimetric style, with optional residuals for diagnostics.
