@@ -306,6 +306,51 @@ The implementation of the option follows this pattern:
         return heat;
     }
 ## Dissociation
+    public override double Evaluate(int injectionindex, bool withoffset = true)
+    {
+        var dH = Parameters.Table[ParameterType.Enthalpy1].Value;               // J/mol dimer
+        var Ka = Math.Pow(10, Parameters.Table[ParameterType.Affinity1].Value); // 1/M
+        var off = Parameters.Table[ParameterType.Offset].Value;                 // J/mol injectant
+
+        var q = GetDeltaHeat(injectionindex, dH, Ka);
+
+        if (withoffset) q += off * Data.Injections[injectionindex].InjectionMass;
+
+        return q;
+    }
+
+    double GetDeltaHeat(int i, double dH, double Ka)
+    {
+        var inj = Data.Injections[i];
+
+        double C_syr = Data.SyringeConcentration;
+        double C_before = (i == 0) ? 0.0 : Data.Injections[i - 1].ActualTitrantConcentration;
+        double C_after = Data.Injections[i].ActualTitrantConcentration;
+
+        double C_dimer_inj = DimerFromTotal(C_syr, Ka);
+        double C_dimer_cell_pre = DimerFromTotal(C_before, Ka);
+        double C_dimer_cell_post = DimerFromTotal(C_after, Ka);
+
+        double n_dimer_total_pre = inj.Volume * C_dimer_inj + Data.CellVolume * C_dimer_cell_pre - inj.Volume * C_dimer_cell_pre;
+        double n_dimer_total_post = Data.CellVolume * C_dimer_cell_post;
+
+        double q = dH * (n_dimer_total_post - n_dimer_total_pre);
+
+        return q;
+    }
+
+    /// <summary>
+    /// Given total concentration C = [M] + 2[D] and Ka = [D]/[M]^2, return [D].
+    /// Solve: C = x + 2 Ka x^2  with x = [M]
+    /// </summary>
+    static double DimerFromTotal(double C, double Ka)
+    {
+        // 2 Ka x^2 + x - C = 0
+        var disc = 1.0 + 8.0 * Ka * C;
+        var x = (-1.0 + Math.Sqrt(disc)) / (4.0 * Ka); // positive root
+
+        return Ka * x * x;
+    }
 ## Global Fitting
 
 # Advanced Analysis
