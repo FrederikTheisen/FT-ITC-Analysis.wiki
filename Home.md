@@ -1,6 +1,6 @@
 ## Welcome to the FT-ITC-Analysis wiki!
 
-FT-ITC Analysis is a macOS desktop application for processing, analysis, and presentation of isothermal titration calorimetry (ITC) data. It is a standalone GUI program—install it like any other Mac app and launch it by clicking the icon. All workflows are available through the interface, so no programming or scripting is required.
+FT-ITC Analysis is a macOS desktop application for processing, analysis, and presentation of isothermal titration calorimetry (ITC) data. It is a standalone GUI program: install it like any other Mac app and launch it by clicking the icon. All workflows are available through the interface, so no programming or scripting is required.
 
 ### What you can do with it
 
