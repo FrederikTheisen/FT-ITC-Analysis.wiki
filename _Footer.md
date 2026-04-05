@@ -1,0 +1,1 @@
+_Copyright (c) 2026 Frederik Theisen_
