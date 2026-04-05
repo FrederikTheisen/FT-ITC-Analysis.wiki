@@ -5,7 +5,7 @@ In depth explanation of the code and math related to determining the peak integr
 ## The Integration Math
 Each injection is associated with an integrated peak. Peak integration is performed using rectangular integration by summing the product of the time step and the baseline-adjusted differential power.
 
-```C#
+```c#
     public void Integrate()
     {
         var data = Experiment.BaseLineCorrectedDataPoints.Where(dp => dp.Time > IntegrationStartTime && dp.Time < IntegrationEndTime);
@@ -434,6 +434,84 @@ The implementation of the option follows this pattern:
 ```
 
 ## Global Fitting
+Global fitting is implemented by forming individual model parameter sets and parsing them using a global parameter object that contains information on which constraints are applied. The parsing process will lock and/or set the individual model parameter based on global constraints. The global parameter set provides an interface for the optimiser to set individual model parameters during the minimisation. 
+
+```C#
+    public void UpdateFromArray(double[] parameterarray)
+    {
+        int index = 0;
+
+        foreach (var parameter in GlobalTable)
+        {
+            if (parameter.Value.IsFitted)
+            {
+                parameter.Value.Update(parameterarray[index]);
+                index++;
+            }
+        }
+
+        foreach (var mdl_params in IndividualModelParameterList)
+        {
+            int take = mdl_params.FittingParameterCount;
+
+            mdl_params.UpdateFromArray(parameterarray.Skip(index).Take(take).ToArray());
+
+            index += take;
+        }
+
+        SetIndividualFromGlobal();
+    }
+
+    public void SetIndividualFromGlobal()
+    {
+        foreach (var paramset in IndividualModelParameterList)
+        {
+            foreach (var par in paramset.Table) //Update and lock parameters based on global parameters
+            {
+                switch (par.Key)
+                {
+                    case ParameterType.Nvalue1:
+                    case ParameterType.Nvalue2:
+                        if (GetConstraintForParameter(par.Key) == VariableConstraint.SameForAll) par.Value.SetGlobal(GlobalTable[par.Key].Value);
+                    case ParameterType.Enthalpy1:
+                    case ParameterType.Enthalpy2:
+                        if (GetConstraintForParameter(par.Key) == VariableConstraint.TemperatureDependent)
+                        {
+                            var refT = ReferenceTemperature;
+                            var mdlT = paramset.ExperimentTemperature;
+                            var dT = mdlT - refT;
+                            var dH = par.Key switch
+                            {
+                                ParameterType.Enthalpy1 => GlobalTable[ParameterType.Enthalpy1].Value + dT * GlobalTable[ParameterType.HeatCapacity1].Value,
+                                ParameterType.Enthalpy2 => GlobalTable[ParameterType.Enthalpy2].Value + dT * GlobalTable[ParameterType.HeatCapacity2].Value,
+                            };
+                            par.Value.SetGlobal(dH);
+                        }
+                        else if (GetConstraintForParameter(par.Key) == VariableConstraint.SameForAll) par.Value.SetGlobal(GlobalTable[par.Key].Value);
+                        else if (GlobalTable.ContainsKey(par.Key) && !double.IsNaN(GlobalTable[par.Key].Value)) par.Value.Update(GlobalTable[par.Key].Value, GlobalTable[par.Key].IsLocked);
+                    case ParameterType.Affinity1:
+                    case ParameterType.Affinity2:
+                        if (GetConstraintForParameter(par.Key) == VariableConstraint.TemperatureDependent)
+                        {
+                            var _par = par.Key switch
+                            {
+                                ParameterType.Affinity1 => ParameterType.Gibbs1,
+                                ParameterType.Affinity2 => ParameterType.Gibbs2
+                            };
+
+                            // Convert Gibbs free energy to a base‑10 logarithm of the association constant.
+                            double K_linear = Math.Exp(-GlobalTable[_par].Value / (Energy.R * paramset.ExperimentTemperature));
+                            double log10K = Math.Log10(K_linear);
+                            par.Value.SetGlobal(log10K);
+                        }
+                    case ParameterType.IsomerizationEquilibriumConstant:
+                        if (GetConstraintForParameter(par.Key) == VariableConstraint.SameForAll) par.Value.SetGlobal(GlobalTable[par.Key].Value);
+
+                }
+            }
+        }
+    }
+```
 
 # Advanced Analysis
 ## Structuring (Spolar-Record method)
