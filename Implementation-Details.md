@@ -5,6 +5,7 @@ In depth explanation of the code and math related to determining the peak integr
 ## The Integration Math
 Each injection is associated with an integrated peak. Peak integration is performed using rectangular integration by summing the product of the time step and the baseline-adjusted differential power.
 
+```C#
     public void Integrate()
     {
         var data = Experiment.BaseLineCorrectedDataPoints.Where(dp => dp.Time > IntegrationStartTime && dp.Time < IntegrationEndTime);
@@ -26,10 +27,26 @@ Each injection is associated with an integrated peak. Peak integration is perfor
         SetPeakArea(peakarea);
     }
 
+    public void SetPeakArea(FloatWithError area)
+    {
+        RawPeakArea = area;
+        UpdateCorrectedPeakArea();
+
+        // Set heat direction based on the area and error
+        HeatDirection =
+            PeakArea > 3 * PeakArea.SD ? PeakHeatDirection.Endothermal :
+            PeakArea < -3 * PeakArea.SD ? PeakHeatDirection.Exothermal :
+            PeakHeatDirection.Unknown;
+
+        IsIntegrated = true;
+    }
+```
+
 ## Peak Integration Errors
 When performing the peak integration, an estimated error is also provided.
 The associated errors are calculated using the following code. The `Statistics` methods can be found [here](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/9c08d9a8932650274f18ab676e380bb059c9ec20/AppClasses/Math/Statistics.cs).
 
+```C#
     private double EstimateError2()
     {
         // Collect the baseline points (excluding integrated points)
@@ -71,11 +88,55 @@ The associated errors are calculated using the following code. The `Statistics` 
 
         return Math.Sqrt(sigma_q * sigma_q + sigma_q_bl * sigma_q_bl);
     }
+```
 ## Buffer Subtraction
+
+```C#
+    public void UpdateCorrectedPeakArea()
+    {
+        var area = RawPeakArea;
+
+        var reference = Experiment.ReferenceExperiment;
+        if (reference != null && TryGetReferencePeakArea(reference, out var refHeat))
+        {
+            var newHeat = area.Value - refHeat.Value;
+            var newSd = Math.Sqrt(area.SD * area.SD + refHeat.SD * refHeat.SD);
+            area = new FloatWithError(newHeat, newSd);
+        }
+
+        PeakArea = area;
+    }
+
+    bool TryGetReferencePeakArea(ExperimentData reference, out FloatWithError area)
+    {
+        area = default;
+
+        // Prefer same injection if valid
+        var idx = Math.Clamp(ID, 0, reference.InjectionCount - 1);
+        var same = reference.Injections[idx];
+        if (same.Include)
+        {
+            area = same.RawPeakArea;
+            return true;
+        }
+
+        // Look for alternatives
+        InjectionData prev = reference.Injections[idx - 1];
+        InjectionData next = reference.Injections[idx + 1];
+
+        // Prefer average over previous over next
+        if (prev != null && next != null) { area = Math.Average(prev.RawPeakArea, next.RawPeakArea); return true; }
+        else if (prev != null) { area = prev.RawPeakArea; return true; }
+        else if (next != null) { area = next.RawPeakArea; return true; }
+
+        return false;
+    }
+```
 
 # Models
 The analysis models are implemented using an inherited structure with a `Model` class that handles the loss function and various other tasks.
 
+```C#
     public double LossFunction(double[] parameters, bool errorweighted)
     {
         ApplyParameters(parameters);
@@ -95,9 +156,11 @@ The analysis models are implemented using an inherited structure with a `Model` 
     }
 
     public double Residual(InjectionData inj) => inj.PeakArea - Evaluate(inj.ID, withoffset: true);
+```
 
 In addition to the loss function, a GetDeltaHeat function is defined which takes a model specific GetHeatContent function and determines the current and previous system state. This method also implements the delta heat displaced volume correction as described by MicroCal.
 
+```C#
     protected double DeltaHeatFromHeatContent(int injectionIndex, Func<double, double, double> heatContent)
     {
         var inj = Data.Injections[injectionIndex];
@@ -111,6 +174,7 @@ In addition to the loss function, a GetDeltaHeat function is defined which takes
         // Common “dQi correction”
         return Qi + (inj.Volume / Data.CellVolume) * ((Qi + Qprev) / 2.0) - Qprev;
     }
+```
 
 The code for the model specific GetHeatContent method is given below.
 
@@ -122,6 +186,7 @@ FT-ITC Analysis also supports an alternative parameterization, referred to as *s
 
 The implementation of the option follows this pattern:
 
+```C#
     bool UseSyringeCorrectionMode => ModelOptions[UseSyringeActiveFraction];
 
     double GetHeatContent(double cellConc, double titrantConc, double n, double H, double K)
@@ -135,8 +200,11 @@ The implementation of the option follows this pattern:
 
         return Q;
     }
+```
 
 ## One-Set-Of-Sites
+
+```C#
     public override double Evaluate(int injectionindex, bool withoffset = true)
     {
         double logK = Parameters[Affinity1];
@@ -172,7 +240,11 @@ The implementation of the option follows this pattern:
 
         return first * (1 + XnM + nKM - Math.Sqrt(root));
     }
+```
+
 ## Two-Sets-Of-Sites
+
+```C#
     double K1;
     double K2;
     double Kd1;
@@ -221,7 +293,11 @@ The implementation of the option follows this pattern:
 
         return root;
     }
+```
+
 ## Competitive Binding
+
+```C#
     public override double Evaluate(int injectionindex, bool withoffset = true)
     {
         // Extract the fitted parameters for the titrated ligand (A)
@@ -305,7 +381,11 @@ The implementation of the option follows this pattern:
 
         return heat;
     }
+```
+
 ## Dissociation
+
+```C#
     public override double Evaluate(int injectionindex, bool withoffset = true)
     {
         var dH = Parameters.Table[ParameterType.Enthalpy1].Value;               // J/mol dimer
@@ -351,6 +431,8 @@ The implementation of the option follows this pattern:
 
         return Ka * x * x;
     }
+```
+
 ## Global Fitting
 
 # Advanced Analysis
