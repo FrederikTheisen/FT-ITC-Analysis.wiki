@@ -3,7 +3,7 @@ This section contains the code used to perform the specific task. The code shown
 # Peak Integration
 In depth explanation of the code and math related to determining the peak integrals.
 ## The Integration Math
-Each injection is associated with an integrated peak. Peak integration is performed using rectangular integration by summing the product of the time step and the baseline-adjusted differential power.
+Each injection is associated with an integrated peak. Peak integration is performed using rectangular integration by summing the product of the time step and the baseline-adjusted differential power. The [source code](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/85ee4b50a5525bbf0dc9ca3ae7ce4bcad0272b45/AppClasses/DataClasses/InjectionData.cs#L321) is summarised here.
 
 ```c#
     public void Integrate()
@@ -44,7 +44,7 @@ Each injection is associated with an integrated peak. Peak integration is perfor
 
 ## Peak Integration Errors
 When performing the peak integration, an estimated error is also provided.
-The associated errors are calculated using the following code. The `Statistics` methods can be found [here](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/9c08d9a8932650274f18ab676e380bb059c9ec20/AppClasses/Math/Statistics.cs).
+The associated errors are calculated using the [following code](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/85ee4b50a5525bbf0dc9ca3ae7ce4bcad0272b45/AppClasses/DataClasses/InjectionData.cs#L420). The `Statistics` methods can be found [here](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/9c08d9a8932650274f18ab676e380bb059c9ec20/AppClasses/Math/Statistics.cs).
 
 ```C#
     private double EstimateError2()
@@ -90,7 +90,7 @@ The associated errors are calculated using the following code. The `Statistics` 
     }
 ```
 ## Buffer Subtraction
-
+Buffer subtraction takes the integrated peak areas and subtracts integrted peak areas obtained from the reference experiment. Ideally, the injections are subtracted piecewise, however in cases where the reference experiment contains artefacts, the code attempts to provide an average of surrounding reference injections or simply a neighbouring injection. The [source code](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/85ee4b50a5525bbf0dc9ca3ae7ce4bcad0272b45/AppClasses/DataClasses/InjectionData.cs#L359) is summarised below:
 ```C#
     public void UpdateCorrectedPeakArea()
     {
