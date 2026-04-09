@@ -1,30 +1,29 @@
 # Getting Started with FT-ITC Analysis
 
-This page explains how to install FT-ITC Analysis and run a first analysis. Detailed descriptions of processing, fitting, models, and error estimation are provided in the remaining documentation.
-
+This page explains how to install FT-ITC Analysis and carry out a first analysis. More detailed descriptions of processing, fitting, models, and uncertainty estimation are provided elsewhere in the documentation.
 ## Installation
 
-FT-ITC Analysis is distributed as a signed and notarized macOS application in a `.dmg` installer (it is not distributed through the Mac App Store).
+FT-ITC Analysis is distributed as a signed and notarized macOS application in a `.dmg` installer. It is not distributed through the Mac App Store.
 
-1. Download the latest **FT-ITC Analysis** `.dmg` release.
+1. Download the latest FT-ITC Analysis `.dmg` release.
 2. Double-click the `.dmg` file to mount it.
-3. Drag **FT-ITC Analysis.app** to **Applications**.
+3. Drag `FT-ITC Analysis.app` into the Applications folder.
 4. Eject the mounted disk image.
 
 ### First time running (macOS Gatekeeper)
-Because the application is not from the App Store, macOS may show a security prompt the first time you open it.
+Because the application is not distributed through the App Store, macOS may show a security prompt the first time you open it.
 
-If macOS blocks the app:
-1. Attempt to open the app once.
+If macOS blocks the application:
+1. Try opening the app once.
 2. Open **System Settings → Privacy & Security**.
-3. Scroll to **Security** and click **Open Anyway** for FT-ITC Analysis.
-4. Confirm **Open** when prompted.
+3. Scroll to the **Security** section and click **Open Anyway** for FT-ITC Analysis.
+4. Confirm by clicking **Open** when prompted.
 
 ## Quick Start: first analysis in FT-ITC Analysis
 
 ### 1) Load data
 - Launch FT-ITC Analysis.
-- On startup, press `ENTER` to browse for data files, or `SPACE` to load the most recently used project/data file.
+- At startup, press `ENTER` to browse for data files, or `SPACE` to load the most recently used project or data file.
 - After loading, inspect the dataset in the **Overview** tab.
 
 ### 2) Check and edit experiment details
@@ -62,5 +61,6 @@ If macOS blocks the app:
 If you have replicates, multiple temperatures, or multiple conditions:
 1. Load all relevant experiments into the same project.
 2. Process each experiment (baseline + integration) to consistent standards.
-3. Use **Multiple Experiments** or **Global Fitting** in the **Analysis** tab when appropriate.
-4. Export figures with consistent axes/styling for direct comparison.
+3. Use **Multiple Experiments** in the **Analysis** tab when appropriate.
+4. Examine the results and compare in the AnalysisResult item created in the list on the left side.
+5. Export figures with consistent axes/styling for direct comparison.
