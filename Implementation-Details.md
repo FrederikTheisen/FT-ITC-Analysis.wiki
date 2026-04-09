@@ -539,12 +539,9 @@ A possible ITC workflow involves performing tandem experiments in which the syri
         {
             var segFirstTime = exp.DataPoints.First().Time;
             var segLastTime = exp.DataPoints.Last().Time;
+            var shift = nextStartTime - segFirstTime;
 
-            float shift = nextStartTime - segFirstTime;
-
-            var dps = exp.Processor.BaselineCompleted ? exp.BaseLineCorrectedDataPoints : exp.DataPoints;
-
-            foreach (var dp in dps)
+            foreach (var dp in exp.BaseLineCorrectedDataPoints)
             {
                 datapoints.Add(dp.Shifted(shift));
             }
@@ -567,9 +564,139 @@ A possible ITC workflow involves performing tandem experiments in which the syri
 
         return (merged, segments);
     }
+
+    static void ProcessInjections_BackMixingOverflowModel(ExperimentData experiment, List<SegmentInfo> segments, BackMixingSettings settings)
+    {
+        // Clamp settings
+        double Vdead = settings.DeadVolume;
+        double mixFrac = Math.Clamp(settings.MixingFraction, 0.0, 1.0);
+        double Vcell = experiment.CellVolume;
+        double Cs = experiment.SyringeConcentration;
+        double M0 = experiment.CellConcentration; // initial macromolecule concentration in active cell
+
+        // State variables (amounts in mol)
+        double nM_active = M0 * Vcell;
+        double nL_active = 0.0;
+
+        double nM_dead = M0 * Vdead;
+        double nL_dead = 0.0;
+
+        for (int s = 0; s < segments.Count; s++)
+        {
+            var seg = segments[s];
+            var V_inj_total = 0.0;
+
+            experiment.AddSegment(new TandemExperimentSegment(seg.InjectionNumStart, nM_active / Vcell, nL_active / Vcell));
+
+            // Segment injections
+            for (int i = seg.InjectionNumStart; i < seg.InjectionNumStart + seg.InjectionCount; i++)
+            {
+                var inj = experiment.Injections[i];
+                var v_inj = inj.Volume;
+                V_inj_total += v_inj;
+
+                // Instant overflow recursion:
+                // 1) mix injected volume with active contents
+                // 2) displace v of the well-mixed (V0+v) back to keep active at V0
+                var Vtot = Vcell + v_inj;
+                var nM_mix = nM_active;
+                var nL_mix = nL_active + (Cs * v_inj);
+
+                var fracRemain = Vcell / Vtot;
+                var fracDisp = v_inj / Vtot;
+
+                // Update active
+                nM_active = nM_mix * fracRemain;
+                nL_active = nL_mix * fracRemain;
+
+                // Update dead (accumulates displaced liquid)
+                nM_dead += nM_mix * fracDisp;
+                nL_dead += nL_mix * fracDisp;
+                Vdead += v_inj;
+
+                // Derived concentrations for this injection
+                inj.ActualCellConcentration = nM_active / Vcell;
+                inj.ActualTitrantConcentration = nL_active / Vcell;
+                inj.Ratio = inj.ActualTitrantConcentration / inj.ActualCellConcentration;
+            }
+
+            // Between segments: removal + back-mixing (skip after last segment)
+            if (s < segments.Count - 1)
+            {
+                if (settings.DidRemoveOverflow) ApplyOverflowRemoval(ref Vdead, ref nM_dead, ref nL_dead, V_inj_total);
+
+                if (mixFrac > 0) ApplyBackMixing(Vcell, mixFrac, ref nM_active, ref nL_active, Vdead, ref nM_dead, ref nL_dead);
+            }
+        }
+    }
+
+    static void ApplyOverflowRemoval(ref double Vdead, ref double nM_dead, ref double nL_dead, double removeV)
+    {
+        var v = Math.Min(removeV, Vdead);
+        var frac = v / Vdead;
+
+        // Assume dead/overflow compartment is well mixed; remove proportionate masses
+        nM_dead *= (1.0 - frac);
+        nL_dead *= (1.0 - frac);
+        Vdead -= v;
+    }
 ```
 
 ## MicroCal Protocol
 The MicroCal protocol assumes no mixing and effectively just appends data and injections and redos the dilution math.
+
+```c#
+    public static ExperimentData ConcatTandem(List<ExperimentData> experiments, string fileName = null)
+    {
+        var (merged, segments) = ConcatCore(experiments);
+
+        // Compute injection concentrations/ratios via back-mixing model
+        ProcessInjections_BackMixingOverflowModel(merged, segments, BackMixingSettings.MicroCalDefault());
+
+        // Keep the usual post-read processing (baseline, peak direction, etc.)
+        RawDataReader.ProcessExperiment(merged);
+
+        return merged;
+    }
+```
+
 ## Back-mixing Protocol
-The back-mixing protocol exposed a few options such as dead volume and a mixing fraction
+The back-mixing protocol exposed a few options such as dead volume and a mixing fraction.
+
+```c#
+    public static ExperimentData ConcatTandemWithBackMixing(List<ExperimentData> experiments, BackMixingSettings settings)
+    {
+        var (merged, segments) = ConcatCore(experiments);
+
+        // Compute injection concentrations/ratios via back-mixing model
+        ProcessInjections_BackMixingOverflowModel(merged, segments, settings);
+
+        // Keep the usual post-read processing (baseline, peak direction, etc.)
+        RawDataReader.ProcessExperiment(merged);
+
+        return merged;
+    }
+
+    static void ApplyBackMixing(double V0, double mixFrac, ref double nM_active, ref double nL_active, double Vdead, ref double nM_dead, ref double nL_dead)
+    {
+        var Vmix = mixFrac * Vdead;
+
+        // Current dead concentrations
+        var CdeadM = nM_dead / Vdead;
+        var CdeadL = nL_dead / Vdead;
+
+        // Compute mixed concentration in combined volume (V0 + Vmix)
+        var Vcomb = V0 + Vmix;
+
+        var CnewM = (nM_active + CdeadM * Vmix) / Vcomb;
+        var CnewL = (nL_active + CdeadL * Vmix) / Vcomb;
+
+        // Set new active amounts (active volume stays V0)
+        nM_active = CnewM * V0;
+        nL_active = CnewL * V0;
+
+        // Update dead amounts to conserve total mass:
+        nM_dead = CdeadM * (Vdead - Vmix) + (CnewM * Vmix);
+        nL_dead = CdeadL * (Vdead - Vmix) + (CnewL * Vmix);
+    }
+``
