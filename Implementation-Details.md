@@ -518,6 +518,58 @@ Global fitting is implemented by forming individual model parameter sets and par
 ## Ionic Strength Dependence
 ## Protonation Enthalpy
 
-# Experiment Merging
+# Tandem Experiment Merging
+A possible ITC workflow involves performing tandem experiments in which the syringe is reloaded and the experiment is restarted using the mixed cell content. This workflow produces standard ITC data files that cannot be meaningfully analysed without merging the data. MicroCal provides a tool that will perform the merging by simply stitching the raw data traces together and continue the injection dilution bookkeeping with the following titrations. This workflow assumes that mixing between the dead volume of the syringe stem and the reaction cell is limited and does not affect concentrations materially. FT-ITC Analysis implements both the MicroCal merging protocol and a back-mixing accounting approach in which there is mixing between the reaction cell and the dead volume.
+
+```c#
+    static (ExperimentData result, List<SegmentInfo> segments) ConcatCore(List<ExperimentData> experiments)
+    {
+        var first = experiments[0];
+
+        // Create experiment data from first experiment. Date is set to now.
+        var merged = new ExperimentData();
+        var datapoints = new List<DataPoint>();
+        var injections = new List<InjectionData>();
+        var segments = new List<SegmentInfo>();
+
+        float nextStartTime = 0f;
+        int injId = 0;
+
+        foreach (var exp in experiments)
+        {
+            var segFirstTime = exp.DataPoints.First().Time;
+            var segLastTime = exp.DataPoints.Last().Time;
+
+            float shift = nextStartTime - segFirstTime;
+
+            var dps = exp.Processor.BaselineCompleted ? exp.BaseLineCorrectedDataPoints : exp.DataPoints;
+
+            foreach (var dp in dps)
+            {
+                datapoints.Add(dp.Shifted(shift));
+            }
+
+            int segStart = injections.Count;
+
+            foreach (var inj in exp.Injections)
+            {
+                injections.Add(CopyInjectionWithNewIdAndShift(merged, inj, injId, shift));
+                injId++;
+            }
+
+            segments.Add(new SegmentInfo(exp.FileName, segStart, injections.Count - segStart));
+
+            nextStartTime = (segLastTime + shift) + 1f;
+        }
+
+        merged.DataPoints = datapoints;
+        merged.Injections = injections;
+
+        return (merged, segments);
+    }
+```
+
 ## MicroCal Protocol
+The MicroCal protocol assumes no mixing and effectively just appends data and injections and redos the dilution math.
 ## Back-mixing Protocol
+The back-mixing protocol exposed a few options such as dead volume and a mixing fraction
