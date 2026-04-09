@@ -1,14 +1,14 @@
 ## Welcome to the FT-ITC-Analysis wiki!
 
-FT-ITC Analysis is a macOS desktop application for processing, analysis, and presentation of isothermal titration calorimetry (ITC) data. It is a standalone GUI program: install it like any other macOS application and launch it using the icon. All workflows are available through the interface, so no programming or scripting is required.
+FT-ITC Analysis is a macOS desktop application for processing, analysing, and presenting isothermal titration calorimetry (ITC) data. It is a standalone graphical application that can be installed and launched like any other macOS program. All core workflows are available through the interface, no programming or scripting is required.
 
 ### What you can do with it
 
-* **Work on your own computer:** analyse ITC data outside of the laboratory, in the office or while on the move.
-* **Import from multiple sources:** read raw data from MicroCal-style instruments (`.itc`), exports from TA Instruments (`.TA`), PEAQ-ITC save files (`.apj`), and integrated heats from Origin (`.dat`).
-* **Process data:** baseline handling and injection integration with automated tools and manual editing where needed.
-* **Fit models:** single-experiment fitting and global optimisation across multiple experiments, including optional temperature-dependent constraints (e.g., van ’t Hoff relations and ΔCp where applicable).
-* **Export figures:** generate publication-ready plots in the classic calorimetric style, with optional residuals for diagnostics.
+* **Work on your own computer:** process and analyse ITC data away from the instrument workstation, whether in the office, at home, or while travelling.
+* **Import data from multiple sources:** raw data from MicroCal-style instruments (`.itc`), exports from TA Instruments (`.TA`), PEAQ-ITC save files (`.apj`), and integrated heats from Origin (`.dat`).
+* **Process thermograms:** define baselines and integration regions using automated tools, with manual adjustment where needed.
+* **Fit models:** perform single-experiment fitting or global analysis across multiple experiments, including optional temperature-dependent constraints such as van ’t Hoff relationships and ΔCp where applicable.
+* **Export figures:** generate publication-ready plots in the classical calorimetric style, with optional residual plots for diagnostics.
 
 ### Additional tools
 
@@ -16,8 +16,10 @@ FT-ITC Analysis is a macOS desktop application for processing, analysis, and pre
 * **Tandem experiment merger** supporting back-mixing during syringe reload.
 * **Buffer subtraction** by selecting a reference buffer experiment and one or more target experiments.
 
-Derived analyses for temperature dependence, salt/ionic-strength effects, and buffer protonation contributions (when supported by the available metadata).
+FT-ITC Analysis also supports derived analyses for temperature dependence, salt or ionic-strength effects, and buffer protonation contributions when the required metadata are available.
 
 ### Why this workflow is useful
 
-FT-ITC Analysis is designed to make ITC work less tied to a specific instrument computer or vendor software installation. You can process and analyse data on your own computer – at your desk, while travelling, or right before a meeting or talk – without needing access to the calorimeter workstation. This also supports collaboration: datasets can be shared and analysed consistently even when different groups use different instruments or export pipelines. If your lab has multiple ITC instruments (or you combine data from different sites), keeping processing and analysis in one application helps keep baselines, integration choices, figures, and model fits comparable across experiments.
+FT-ITC Analysis is designed to make ITC data processing and analysis less dependent on a specific instrument computer or vendor software installation. You can work with your data on your own machine, which is useful when preparing figures, checking results before a meeting, or continuing analysis away from the laboratory.
+
+The same workflow also helps when data come from different instruments, sites, or export pipelines. Keeping processing, integration, fitting, and figure generation in one application makes it easier to compare experiments consistently across conditions and across projects.
