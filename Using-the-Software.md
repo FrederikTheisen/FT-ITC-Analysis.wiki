@@ -32,7 +32,7 @@ where the initial concentrations correspond to the concentrations in the cell an
 You can duplicate datasets within a project to compare different processing and analysis workflows without re-importing.
 
 ### Removing Data
-Datasets and analysis results can be removed from the current project by clicking the **X** icon of them item in the top-right of the data list. Removing data only affects the project; raw data files on disk are not modified.
+Datasets and analysis results can be removed from the current project by clicking the **X** icon of the item in the top-right of the data list. Removing data only affects the project; raw data files on disk are not modified.
 
 ## Processing Data
 Processing is the first step in ITC analysis. It consists of defining the baseline and the integration region for each injection.
