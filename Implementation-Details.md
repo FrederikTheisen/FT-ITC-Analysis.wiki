@@ -90,7 +90,7 @@ The associated errors are calculated using the [following code](https://github.c
     }
 ```
 ## Buffer Subtraction
-Buffer subtraction takes the integrated peak areas and subtracts integrted peak areas obtained from the reference experiment. Ideally, the injections are subtracted piecewise, however in cases where the reference experiment contains artefacts, the code attempts to provide an average of surrounding reference injections or simply a neighbouring injection. The [source code](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/85ee4b50a5525bbf0dc9ca3ae7ce4bcad0272b45/AppClasses/DataClasses/InjectionData.cs#L359) is summarised below:
+Buffer subtraction takes the integrated peak areas and subtracts integrated peak areas obtained from the reference experiment. Ideally, the injections are subtracted piecewise, however in cases where the reference experiment contains artefacts, the code attempts to provide an average of surrounding reference injections or simply a neighbouring injection. The [source code](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/85ee4b50a5525bbf0dc9ca3ae7ce4bcad0272b45/AppClasses/DataClasses/InjectionData.cs#L359) is summarised below:
 ```C#
     public void UpdateCorrectedPeakArea()
     {
@@ -699,4 +699,4 @@ The back-mixing protocol exposed a few options such as dead volume and a mixing 
         nM_dead = CdeadM * (Vdead - Vmix) + (CnewM * Vmix);
         nL_dead = CdeadL * (Vdead - Vmix) + (CnewL * Vmix);
     }
-``
+```
