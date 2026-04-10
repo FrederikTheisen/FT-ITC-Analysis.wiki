@@ -1,5 +1,11 @@
-# Citing the Meta Paper
-The software has not yet been published and thus there is currently no meta paper citation available. Upon publication, citation information will be added here.
+# How to Reference
 
-# Built-in Citation Option
-A BibTeX format citation with current program version can be retrieved in the `Help>Citation` menu. The information in this citation is updated from the citation.json file and the current runtime.
+## Software paper
+
+FT-ITC Analysis has not yet been published as a software or metapaper, so there is currently no paper citation to list here. Once a formal publication is available, the recommended citation will be added to this page.
+
+## Built-in software citation
+
+A BibTeX citation for the currently running version of the program is available from **Help → Citation**.
+
+This citation is generated from the program’s citation metadata together with the current runtime version information. If you need to cite the software before a paper is available, this is the recommended option.
