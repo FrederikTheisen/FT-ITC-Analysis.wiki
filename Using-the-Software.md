@@ -1,18 +1,17 @@
 # Getting Started Using FT-ITC Analysis
-This page provides an overview of the FT-ITC Analysis workflow: loading data, processing thermograms, fitting models, and exporting results. Technical details and formulas are included where relevant.
+This page gives an overview of the FT-ITC Analysis workflow: loading data, processing thermograms, fitting models, and exporting results. Technical details and formulas are included where they are directly relevant to using the software.
 
 ## Loading Data
-FT-ITC Analysis is designed to work with raw ITC data and support the full workflow from import to publication-quality figures.
-When the program opens, you can either browse for files using `ENTER` or load the most recently used project/data file(s) using `SPACE`. After loading, inspect the dataset in the **Overview** tab. The overview shows experiment metadata such as instrument information, experiment date and duration, and cell/syringe concentrations.
+FT-ITC Analysis is intended to support the full workflow from data import to publication-quality figures. When the program opens, you can either browse for files by pressing `ENTER` or load the most recently used project or data file(s) by pressing `SPACE`. After loading, inspect the dataset in the **Overview** tab.
 
-Concentrations, temperature, and other experiment attributes can be edited in the experiment details view.
+The overview displays experiment metadata such as instrument information, experiment date and duration, and cell and syringe concentrations. Concentrations, temperature, and other experiment attributes can be edited in the experiment details view.
 
 ### Compatible File Formats
-FT-ITC Analysis is capable of reading the following file types:
+FT-ITC Analysis can read the following file types:
 * Raw `.itc` files from MicroCal-style calorimeters (including Malvern Panalytical).
 * TA Instruments exports in `.TA` format from TA NanoAnalyze.
-* PEAQ-ITC `.apj` files containing data and analysis.
-* Origin `.dat` integrated peaks data.
+* PEAQ-ITC `.apj` files containing data.
+* Origin `.dat` files containing integrated peak data.
 * FT-ITC Analysis project files (`.ftitc`).
 
 Once loaded, datasets behave the same in the application independent of instrument type. FT-ITC Analysis does not modify raw data files.
@@ -26,10 +25,11 @@ $$
 [syringe] = [syringe]_0 \cdot \frac{\Delta V}{V_0} \cdot (1 - \frac{\Delta V}{2V_0})
 $$
 
-where the initial concentrations correspond to the concentrations in the cell and in the syringe.
+where the initial concentrations are the concentrations in the cell and in the syringe before the injection step.
 
 ### Duplicating Data
-You can duplicate datasets within a project to compare different processing and analysis workflows without re-importing.
+
+Datasets can be duplicated within a project. This is useful when you want to compare different processing or fitting workflows without re-importing the same raw file.
 
 ### Removing Data
 Datasets and analysis results can be removed from the current project by clicking the **X** icon of the item in the top-right of the data list. Removing data only affects the project; raw data files on disk are not modified.
