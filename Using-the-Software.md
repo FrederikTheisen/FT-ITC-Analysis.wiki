@@ -2,9 +2,9 @@
 This page gives an overview of the FT-ITC Analysis workflow: loading data, processing thermograms, fitting models, and exporting results. Technical details and formulas are included where they are directly relevant to using the software.
 
 ## Loading Data
-FT-ITC Analysis is intended to support the full workflow from data import to publication-quality figures. When the program opens, you can either browse for files by pressing `ENTER` or load the most recently used project or data file(s) by pressing `SPACE`. After loading, inspect the dataset in the **Overview** tab.
+FT-ITC Analysis is intended to support the full workflow from data import to publication-quality figures. When the program opens, you can either browse for files by pressing `ENTER` or load the most recently used project or data file(s) by pressing `SPACE`. After loading, inspect the dataset in the *Overview* tab.
 
-The overview displays experiment metadata such as instrument information, experiment date and duration, and cell and syringe concentrations. Concentrations, temperature, and other experiment attributes can be edited in the experiment details view.
+The overview displays experiment metadata such as instrument information, experiment date and duration, and cell and syringe concentrations. Concentrations, temperature, and other experiment attributes can be edited in the *experiment details* view.
 
 ### Compatible File Formats
 FT-ITC Analysis can read the following file types:
@@ -85,7 +85,7 @@ Here, $T_{int}$ is the integration length (seconds), and $N_{bl,eff}$ is the eff
 These integrated peak errors can be propagated into the fitting as a residual weight in the objective function, resulting in a fit that puts less weight on data points with poor baseline.
 
 ## Analyzing Data
-Model fitting is performed in the **Analysis** tab. FT-ITC Analysis currently supports four models:
+Model fitting is performed in the *Analysis* tab. FT-ITC Analysis currently supports four models:
 
 * **One-set-of-sites:** Single binding process with one class of sites (typical parameters include stoichiometry, affinity, and binding enthalpy).
 * **Two-sets-of-sites:** Two independent classes of binding sites fitted simultaneously.
@@ -114,7 +114,7 @@ FT-ITC Analysis can fit multiple experiments simultaneously using global optimiz
 A global fit typically follows this workflow:
 1. Load and process the relevant experiments.
 2. Mark the experiments you want to include (Include/Exclude).
-3. In the **Analysis** tab, enable global fitting and select the model.
+3. In the *Analysis* tab, enable global fitting and select the model.
 4. Choose which parameters are shared and which are allowed to vary between experiments.
 5. Run the fit.
 
@@ -135,7 +135,7 @@ FT-ITC Analysis includes export functions for processed results. Depending on th
 * Integrated heats and associated uncertainties.
 * Fitted parameters from multi-experiment and global analyses (including confidence estimates where available).
 
-Export of data is done in the under File > Export in the menu bar. Fitted parameters can be exported from the analysis view by clicking the 'Copy results to clipboard' button in the lower right-hand corner.
+Export of data is done in the under File > Export in the menu bar. Fitted parameters can be exported from the *analysis result* view by clicking the 'Copy results to clipboard' button in the lower right-hand corner.
 
 # Additional Features
 
@@ -150,7 +150,7 @@ Typical uses include:
 ## Experiment Attributes
 Experiment attributes are metadata attached to each dataset. Attributes are used for derived analyses, and for applying constraints in multi/global fitting.
 
-Attributes can be edited in the experiment details view and are stored in `.ftitc` project files.
+Attributes can be edited in the *experiment details* view and are stored in `.ftitc` project files.
 
 ### Buffer, Salt, Ionic Strength
 Buffer and salt attributes can be assigned to experiments to support derived analyses that depend on ionic strength or buffer identity.
