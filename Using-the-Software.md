@@ -37,39 +37,36 @@ Datasets and analysis results can be removed from the current project by clickin
 ## Processing Data
 Processing is the first step in ITC analysis. It consists of defining the baseline and the integration region for each injection.
 
-Integrated heats are calculated by numerical integration of the baseline-corrected thermogram over the selected integration window (rectangular integration of power over time).
-
-In the **Processing** view, you can zoom using the control in the lower-left corner or by dragging a zoom region. To focus on a specific injection, double-click within its injection scope (the period from injection start until the next injection).
+Integrated heats are calculated by numerically integrating the baseline-corrected thermogram over the selected integration window. In the *Processing* view, you can zoom using the control in the lower-left corner or by `dragging a zoom region`. To focus on a specific injection, `double-click` within its injection scope, that is, the interval from injection start to the next injection.
 
 ### Selecting a Baseline Type
 FT-ITC Analysis supports two baseline interpolators:
 
-* **Spline:** Interpolate between a set of baseline handle points.
-* **Polynomial:** Iteratively fit a polynomial  to the data while rejecting outlier datapoints such as peaks.
+* **Spline:** interpolates between baseline handle points
+* **Polynomial:** fits a polynomial iteratively while rejecting outlier points such as peaks
 
-**Spline baseline.** Handle points are placed automatically using averages of baseline regions around injections. The spline can be smooth or linear. In handle mode, tangents can be adjusted. Additional handle points can be added by right-clicking, and points can be moved vertically to match the baseline.
+**Spline baseline.** Handle points are placed automatically using averages of baseline regions around injections. The spline can be either smooth or linear. In handle mode, tangents can be adjusted. Additional handle points can be added by `right-clicking`, and existing points can be moved vertically to improve the baseline.
 
-**Polynomial baseline.** This method has limited manual adjustability but can perform well on low-noise thermograms. The polynomial degree can be adjusted from 0 to 20. Lower degree produces a less flexible baseline and may not capture drift; higher degree increases flexibility but may overfit.
+**Polynomial baseline.** This method offers less manual control but can perform well on low-noise thermograms. The polynomial degree can be adjusted from 0 to 20. Lower degrees give a less flexible baseline and may fail to capture drift, whereas higher degrees give more flexibility but increase the risk of overfitting.
 
-By default, both algorithms exclude points within integration regions. This means the baseline updates when integration start/end times are changed.
+By default, both baseline methods exclude points inside the integration regions. As a result, changing integration start or end positions also changes the baseline fit.
 
 ### Setting the Integration Region
-Setting a correct integration region is important for accuracy and for reducing noise. Integrating across the full injection scope often increases noise.
-FT-ITC Analysis allows you to adjust all integration regions simultaneously using the 'integration start delay and region length' controls. Two modes are available.
+Choosing an appropriate integration region is important both for accuracy and for noise reduction. Integrating over the full injection scope often adds unnecessary noise. FT-ITC Analysis allows you to adjust all integration regions together using the **integration start delay** and **region length** slider controls. Two modes are available for the integration length:
 
-* **Time-based:** Apply the same integration length to all injections.
-* **Factor-based:** Adjust integration lengths based on the peak shape of each injection.
+* **Time-based:** apply the same integration length to all injections
+* **Factor-based:** scale integration lengths according to the shape of each injection peak
 
 You can also edit injections individually by dragging the blue region markers. When zoomed to a single injection, pressing `SPACE` copies the current integration length to the next injection and advances the view.
 
 ### Injection Error Estimation
-The error bar drawn on each injection point represents the program’s estimate of the standard uncertainty of that injection’s integrated heat, $\sigma_{q,i}$. The value is computed as the combination of an integration-noise contribution and a baseline-level contribution:
+The error bar shown for each injection point represents the program’s estimate of the standard uncertainty of the integrated heat, $\sigma_{q,i}$. This value is calculated from two contributions: integration noise and uncertainty in the baseline level.
 
 $$
 \sigma_{q,i} = \sqrt{\sigma_{q,i,int}^2 + \sigma_{q,i,bl}^2}
 $$
 
-Integration noise contribution:
+Integration-noise contribution:
 
 $$
 \sigma_{q,i,int} = \sigma_{p,i} \cdot \Delta t \cdot \sqrt{N_{int,eff}}
@@ -77,13 +74,14 @@ $$
 
 Here, $\sigma_{p,i}$ is the baseline RMS noise level estimated from non-integrated points surrounding injection $i$, $∆t$ is the sampling interval, and $N_{int,eff}$ is the effective number of integrated samples. $N_{int,eff}$ is based on the actual number of integrated samples ($N_{int}$), adjusted to compensate for autocorrelation in the baseline noise.
 
-Baseline level contribution:
+Baseline-level contribution:
 
 $$
 \sigma_{q,i,bl} = \sigma_{p,i} \cdot \frac {T_{int}} {\sqrt{N_{bl,eff}}}
 $$
 
 Here, $T_{int}$ is the integration length (seconds), and $N_{bl,eff}$ is the effective number of baseline samples used to estimate the baseline level. As above, $N_{bl,eff}$ is adjusted to compensate for autocorrelation in the baseline noise.
+
 These integrated peak errors can be propagated into the fitting as a residual weight in the objective function, resulting in a fit that puts less weight on data points with poor baseline.
 
 ## Analyzing Data
