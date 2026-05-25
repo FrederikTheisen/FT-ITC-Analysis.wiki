@@ -15,7 +15,7 @@ FT-ITC Analysis can read the following file types:
 * FT-ITC Analysis project files (`.ftitc`).
 
 Once loaded, datasets behave the same in the application independent of instrument type. FT-ITC Analysis does not modify raw data files.
-After import, the raw file is parsed and stored in the current project/session. Moving or renaming the original raw file does not affect datasets that are already loaded. To make a project portable across computers, save it as a `.ftitc` file (see [Saved File Format](https://github.com/FrederikTheisen/FT-ITC-Analysis/wiki/Using-the-program#saved-file-format)).
+After import, the raw file is parsed and stored in the current project/session. Moving or renaming the original raw file does not affect datasets that are already loaded. To make a project portable across computers, save it as a `.ftitc` file (see [Saved File Format](https://github.com/FrederikTheisen/FT-ITC-Analysis/wiki/Using-the-Software#saved-file-format)).
 Species concentration in the cell and dilution from injection volume is handled as described by MicroCal:
 
 $$
@@ -40,16 +40,22 @@ Processing is the first step in ITC analysis. It consists of defining the baseli
 Integrated heats are calculated by numerically integrating the baseline-corrected thermogram over the selected integration window. In the *Processing* view, you can zoom using the control in the lower-left corner or by `dragging a zoom region`. To focus on a specific injection, `double-click` within its injection scope, that is, the interval from injection start to the next injection.
 
 ### Selecting a Baseline Type
-FT-ITC Analysis supports two baseline interpolators:
 
-* **Spline:** interpolates between baseline handle points
-* **Polynomial:** fits a polynomial iteratively while rejecting outlier points such as peaks
+FT-ITC Analysis supports three baseline approaches:
 
-**Spline baseline.** Handle points are placed automatically using averages of baseline regions around injections. The spline can be either smooth or linear. In handle mode, tangents can be adjusted. Additional handle points can be added by `right-clicking`, and existing points can be moved vertically to improve the baseline.
+* **Spline:** interpolates between baseline handle points and provides the greatest manual control.
+* **Polynomial:** fits a single polynomial baseline across the thermogram.
+* **Segmented:** fits local baseline segments around injection regions and blends across integrated peaks.
 
-**Polynomial baseline.** This method offers less manual control but can perform well on low-noise thermograms. The polynomial degree can be adjusted from 0 to 20. Lower degrees give a less flexible baseline and may fail to capture drift, whereas higher degrees give more flexibility but increase the risk of overfitting.
+**Spline baseline.** Baseline handle points are placed automatically in non-integrated regions around the injections. The spline can be configured as linear or smooth, and the number of automatically placed points can be adjusted. Handle points can be added, removed, moved or locked when manual correction is required.
 
-By default, both baseline methods exclude points inside the integration regions. As a result, changing integration start or end positions also changes the baseline fit.
+**Polynomial baseline.** A polynomial baseline provides a smooth global fit with relatively little manual adjustment. The polynomial degree controls flexibility: low degrees may not capture drift, while high degrees may follow noise or local artefacts.
+
+**Segmented baseline.** A segmented baseline fits local linear or quadratic behavior in baseline regions surrounding the injections and blends the fitted segments across the integrated peak windows. This is useful when baseline drift varies locally and cannot be represented adequately by one global polynomial.
+
+By default, baseline fitting excludes points inside integration regions. Changing integration boundaries can therefore affect both the integrated heat and the fitted baseline.
+
+Polynomial and segmented baselines can be converted to spline baselines when an automatically generated baseline needs manual point-level refinement.
 
 ### Setting the Integration Region
 Choosing an appropriate integration region is important both for accuracy and for noise reduction. Integrating over the full injection scope often adds unnecessary noise. FT-ITC Analysis allows you to adjust all integration regions together using the **integration start delay** and **region length** slider controls. Two modes are available for the integration length:
@@ -120,6 +126,21 @@ A global fit typically follows this workflow:
 
 Global fitting stores its output as a new result object in the data list. If you have experiments at multiple temperatures, global fitting can be used to estimate the heat capacity change upon binding, which is often useful for thermodynamic interpretation.
 
+## Analysis Results
+
+A completed fit creates an **Analysis Result** entry in the data list. An Analysis Result keeps the fitted model together with the experiments used in the fit, solver information, fitting loss, weighting state, uncertainty estimation method, model options and parameter constraints.
+
+For analyses containing more than one fitted experiment, the result view provides both an overall summary and access to the fitted values for the individual experiments or replicates.
+
+When the fitted datasets include relevant experimental variation, an Analysis Result may also expose derived analyses:
+
+* Temperature-dependent thermodynamic values, including evaluation at a selected temperature where applicable.
+* Ionic-strength dependence when suitable salt or ionic-strength metadata are present.
+* Protonation enthalpy analysis when buffer metadata vary across suitable experiments.
+* Structuring analysis when sufficient temperature-dependent information is available.
+
+Derived analysis views are displayed only when the required data and metadata are available.
+
 ## Presenting Data
 FT-ITC Analysis is designed to produce consistent, publication-oriented plots directly from raw data.
 
@@ -131,16 +152,51 @@ The publication figure layout follows the classical ITC presentation style:
 Figures are generated from the current processing state and analysis result. Changing baseline or integration settings updates integrated heats, which updates the fit and the final figure.
 
 ### Exporting Data
-FT-ITC Analysis includes export functions for processed results. Depending on the export tool, you can typically export:
-* Integrated heats and associated uncertainties.
-* Fitted parameters from multi-experiment and global analyses (including confidence estimates where available).
 
-Export of data is done in the under File > Export in the menu bar. Fitted parameters can be exported from the *analysis result* view by clicking the 'Copy results to clipboard' button in the lower right-hand corner.
+FT-ITC Analysis provides export tools for processed experiments, figures and fitted analysis results. Depending on the current view, exported data can include:
+
+* Integrated heats and their estimated uncertainties.
+* Raw or processed thermogram data.
+* Fitted model parameters and derived thermodynamic quantities.
+* Publication-oriented figures.
+
+General experiment and figure export functions are available from **File > Export** and from relevant view-specific controls.
+
+### Exporting Analysis Results
+
+Open the **Analysis Result exporter** from an analysis result to export fitted results in a structured table. One or more analysis results can be selected for export.
+
+The exporter provides the following options:
+
+* **Rows:** export one summary row per analysis result or export all individual fitted replicate rows.
+* **Uncertainty columns:** write values with uncertainty inline or place values and uncertainties in separate columns.
+* **Uncertainty format:** export standard deviations, 95% confidence interval lower and upper bounds, or both.
+* **File format:** export comma-separated CSV or tab-separated TSV output.
+
+The configured result table can either be copied to the clipboard or written to a file.
 
 # Additional Features
 
 ## Experiment Designer
-The experiment designer supports planning ITC experiments from within FT-ITC Analysis. It is intended for quickly checking experimental feasibility and setting up reasonable titration conditions before collecting data.
+
+The experiment designer simulates ITC experiments before data collection. It can be used to compare concentration choices, injection schedules and expected binding curves for the selected instrument and binding model.
+
+The designer provides controls for:
+
+* Instrument selection.
+* Cell and syringe concentrations.
+* Number of injections.
+* Automatic or manually specified injection volumes.
+* An optional smaller first injection.
+* Model parameters and applicable model options.
+
+The simulated isotherm updates as the experimental design or model parameters are changed. Synthetic noise can be added to the simulated experiment, and the simulated data can be fitted to evaluate how robustly the proposed design recovers the expected parameters.
+
+### Tandem Designs
+
+The experiment designer can also simulate tandem experiments consisting of multiple syringe loads applied to the same cell content. In tandem mode, the chosen injection series is repeated for each segment, and concentration bookkeeping is continued across the segments using the tandem back-mixing model.
+
+When a small first injection is enabled, it is applied at the beginning of each tandem segment. Tandem simulation is useful when evaluating whether syringe reloads extend the useful titration range or improve parameter determination.
 
 Typical uses include:
 * Estimating concentration ranges for cell and syringe.
@@ -159,25 +215,41 @@ Buffer and salt attributes can be assigned to experiments to support derived ana
 Competitor concentration attributes are used by the **Competitive** model. As with all concentrations in ITC, effective concentrations evolve during the titration due to dilution and displacement.
 
 ## Buffer Subtraction
-Buffer subtraction is provided as a dedicated tool. The workflow is:
-1. Select a reference buffer experiment.
-2. Select one or more target experiments.
-3. Apply subtraction to generate buffer-corrected datasets.
 
-Buffer subtraction operates on loaded data within the project and does not modify raw data files.
+Buffer subtraction removes background heats measured in a reference buffer experiment from one or more target experiments. The reference experiment and target experiments must first be loaded and processed in the project.
+
+The subtraction tool supports three methods:
+
+* **Matched injection:** subtracts the corresponding included buffer injection, using nearby valid injections when an exact match is unavailable.
+* **Linear:** fits a linear background trend across the included buffer injections and evaluates that trend for each target injection.
+* **Exponential decay:** fits a decaying background model across included buffer injections and evaluates the fitted background for each target injection.
+
+The subtraction preview allows the selected model to be inspected before it is applied. Buffer subtraction is stored as part of the processed experiment state and does not modify the original raw data files.
 
 ## Tandem Experiment Concatenation
-Tandem experiments can be collected by refilling the syringe during an ongoing sequence, producing multiple segments that should be treated as a single continuous titration. The tandem experiment merger combines these datasets into a single merged experiment.
 
-The merger tool preserves injection bookkeeping and concentration tracking across segments, so the merged dataset behaves like a single experiment in processing and analysis.
+Tandem experiments are titrations that continue after one or more syringe reloads while retaining the contents of the reaction cell. The individual recorded segments must be merged before they can be analyzed as one continuous titration.
+
+The tandem experiment merger combines selected datasets into one merged experiment, preserving the injection sequence and recalculating concentration progression across segment boundaries.
+
+### Standard Concatenation
+
+Standard concatenation treats the syringe reload as a continuation of the titration without explicitly modelling mixing between the syringe dead volume and the active cell volume. This corresponds to the conventional concatenation approach when reload-related mixing is assumed to be negligible.
 
 ### Back-Mixing Mode
-During a syringe reload, assumptions about mixing between the syringe stem and the cell can affect the effective concentrations and therefore the resulting heats. The tandem merger supports a **back-mixing** model that accounts for partial mixing during reload, rather than assuming an idealized “no mixing” case. This can improve fidelity for tandem datasets where reload-related mixing is non-negligible.
 
-# Technical Aspects
+Back-mixing mode accounts for exchange between displaced solution in the syringe stem or overflow volume and the active cell content between syringe loads.
+
+The merger allows the following back-mixing settings to be specified:
+
+* The relevant dead volume.
+* Whether displaced titrated solution was removed between segments.
+* The fraction of the remaining dead-volume solution that mixes back into the active cell.
+
+These settings affect the starting cell and titrant concentrations for later segments. The merged experiment stores the calculated starting concentrations for each segment, so subsequent processing, fitting and project saving preserve the tandem mass balance.
 
 ## Fitting Algorithms and Error Estimation
-Model fitting in FT-ITC Analysis is based on nonlinear optimization of model parameters against integrated heats. Injection uncertainties (see [Injection Error Estimation](https://github.com/FrederikTheisen/FT-ITC-Analysis/wiki/Using-the-program#injection-error-estimation)) can be used for weighting, so injections with larger uncertainty contribute less strongly to the objective function.
+Model fitting in FT-ITC Analysis is based on nonlinear optimization of model parameters against integrated heats. Injection uncertainties (see [Injection Error Estimation](https://github.com/FrederikTheisen/FT-ITC-Analysis/wiki/Using-the-Software#injection-error-estimation)) can be used for weighting, so injections with larger uncertainty contribute less strongly to the objective function.
 
 Error estimates may be reported for fitted parameters depending on model and analysis mode (single vs multi vs global) and the selected estimation method.
 
@@ -196,6 +268,12 @@ Derived parameters such as $\Delta G$ and $T\Delta S$ are also reported with unc
 
 ### Concentration Uncertainty Propagation
 If concentration uncertainties are provided for cell and syringe solutions, FT-ITC Analysis can propagate these into parameter uncertainties by allowing refits to include concentration perturbations within the entered uncertainty bounds.
+
+### Displaying and Exporting Uncertainty
+
+FT-ITC Analysis can present available uncertainty information as standard deviations, 95% confidence intervals, or both. The general uncertainty display preference controls how formatted values are shown in the interface where interval information is available.
+
+The Analysis Result exporter provides a separate export choice for uncertainty formatting. Changing the display or export format does not change the fitted solution or the underlying uncertainty calculation; it only changes how the available uncertainty information is presented.
 
 ## Saved File Format
 FT-ITC Analysis uses `.ftitc` files as project documents. A saved file contains:
