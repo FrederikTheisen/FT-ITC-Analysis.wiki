@@ -26,7 +26,7 @@ If macOS blocks the application:
 - At startup, press `ENTER` to browse for data files, or `SPACE` to load the most recently used project or data file.
 - After loading, inspect the dataset in the **Overview** tab.
 
-### 2) Check and edit experiment details
+### 2) Inspect and edit experiment details
 - Open the experiment details view and verify:
   - Cell and syringe concentrations
   - Temperature
@@ -34,22 +34,33 @@ If macOS blocks the application:
 - Concentrations and attributes can be edited here and are used during analysis.
 
 ### 3) Process the thermogram (baseline + integration)
+
 - Go to the **Processing** tab.
-- Choose a baseline method (**Spline** or **Polynomial**) and ensure the baseline follows the non-peak regions.
-- Set integration start and end for the injections:
-  - Use the global sliders to adjust all injections, or
-  - Zoom to an injection and drag the integration markers for fine control.
-- Use zoom controls or drag-select zoom regions to focus on problem areas.
+- Choose a baseline method:
+  - **Spline** for flexible baselines with manual point-level adjustment.
+  - **Polynomial** for a smooth global baseline fit.
+  - **Segmented** for baselines that drift differently in different parts of the thermogram.
+- Ensure that the baseline follows the non-peak regions of the thermogram.
+- Set integration start and end positions for the injections:
+  - Use the global controls to adjust all injections, or
+  - Zoom to individual injections and adjust their integration regions manually.
+- Polynomial and segmented baselines can be converted to spline baselines when manual point-level refinement is needed.
 
 ### 4) Fit a model
+
 - Go to the **Analysis** tab.
 - Select a binding model and provide reasonable initial guesses.
 - Exclude injections if needed (e.g., the first injection or obvious artifacts).
 - Run the fit and inspect the result and residuals.
 
 ### 5) Export figures and/or data
-- Export figures from the experiment or analysis result view.
-- Export integrated heats and fitted parameters as needed for reporting and downstream analysis.
+
+- Export figures from an experiment or analysis result view.
+- Export integrated heats and associated uncertainties as needed.
+- For fitted results, open the **Analysis Result exporter** from an analysis result.
+- The exporter can write one summary row per result or all fitted replicate rows.
+- Exported uncertainty can be shown as standard deviation, 95% confidence interval bounds, or both.
+- Result tables can be copied to the clipboard or saved as CSV or TSV files.
 
 ### 6) Save your work
 - Save the project as a `.ftitc` file to preserve:
