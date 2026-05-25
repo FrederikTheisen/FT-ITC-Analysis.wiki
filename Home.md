@@ -9,12 +9,14 @@ FT-ITC Analysis is a macOS desktop application for processing, analysing, and pr
 * **Process thermograms:** define baselines and integration regions using automated tools, with manual adjustment where needed.
 * **Fit models:** perform single-experiment fitting or global analysis across multiple experiments, including optional temperature-dependent constraints such as van ’t Hoff relationships and ΔCp where applicable.
 * **Export figures:** generate publication-ready plots in the classical calorimetric style, with optional residual plots for diagnostics.
+* **Review and export analysis results:** inspect fitted parameters, uncertainties and derived thermodynamic quantities, and export configurable result tables for reporting or further analysis.
 
 ### Additional tools
 
-* **Experiment designer** for planning experiments without using instrument software.
-* **Tandem experiment merger** supporting back-mixing during syringe reload.
-* **Buffer subtraction** by selecting a reference buffer experiment and one or more target experiments.
+* **Experiment designer** for simulating titration designs, testing injection schemes and exploring tandem experiments before collecting data.
+* **Tandem experiment merger** supporting continuous titrations across syringe reloads, with optional back-mixing correction.
+* **Buffer subtraction** using matched injections or fitted buffer-background models.
+* **Analysis Result exporter** for exporting fitted parameters and uncertainties as CSV or TSV tables.
 
 FT-ITC Analysis also supports derived analyses for temperature dependence, salt or ionic-strength effects, and buffer protonation contributions when the required metadata are available.
 
