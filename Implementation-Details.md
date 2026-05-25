@@ -1,4 +1,22 @@
-This section contains the code used to perform the specific task. The code shown will be simplified for readability and to remove exception handling. The page is currently up to date with FT-ITC Analysis version 1.7.
+This page describes selected implementation details for the current FT-ITC Analysis feature set. Code excerpts are simplified for readability and may omit validation, interface handling and exception management. The source code remains the authoritative reference for exact behavior.
+
+# Baseline Processing
+
+FT-ITC Analysis provides spline, polynomial and segmented baseline processing methods. All baseline methods operate on thermogram points outside the active integration regions, so changes to integration boundaries may also change the fitted baseline.
+
+## Spline Baseline
+
+The spline baseline is defined by automatically generated or manually edited handle points in baseline regions. It is intended for cases where local manual correction is required. Point density and interpolation behavior can be adjusted, and points can be locked after satisfactory processing.
+
+## Polynomial Baseline
+
+The polynomial baseline fits one continuous polynomial function across available baseline points. This method provides a compact smooth representation of drift but may be unsuitable when local drift behavior differs substantially across the experiment.
+
+## Segmented Baseline
+
+The segmented baseline fits local baseline behavior around injections rather than enforcing one global function across the full thermogram. Local linear or quadratic segments are evaluated in baseline regions and blended across integrated injection windows. This permits baseline drift to vary along the experiment while maintaining a continuous baseline under the integrated peaks.
+
+Polynomial and segmented baselines can be converted into spline baselines when the automatically obtained result requires manual point-level editing.
 
 # Peak Integration
 In depth explanation of the code and math related to determining the peak integrals.
