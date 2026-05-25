@@ -661,7 +661,7 @@ The MicroCal protocol assumes no mixing and effectively just appends data and in
 ```
 
 ## Back-mixing Protocol
-The back-mixing protocol exposed a few options such as dead volume and a mixing fraction.
+The back-mixing protocol exposes an additional options such as dead volume and a mixing fraction. A default back-mixing faction of 20% is currently used.
 
 ```c#
     public static ExperimentData ConcatTandemWithBackMixing(List<ExperimentData> experiments, BackMixingSettings settings)
