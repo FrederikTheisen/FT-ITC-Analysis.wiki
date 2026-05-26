@@ -81,14 +81,9 @@ The representative power value can be calculated from the mean, median or a vola
 
         switch (HandleMode)
         {
-            case SplineHandleMode.Median:
-                return DataPoint.Median(points);
-
-            case SplineHandleMode.MinVolatility:
-                return DataPoint.VolatilityWeightedAverage(points);
-
-            default:
-                return DataPoint.Mean(points);
+            case SplineHandleMode.Median: return DataPoint.Median(points);
+            case SplineHandleMode.MinVolatility: return DataPoint.VolatilityWeightedAverage(points);
+            default: return DataPoint.Mean(points);
         }
     }
 ```
@@ -103,18 +98,13 @@ The selected spline algorithm determines how the baseline is interpolated betwee
 
         switch (Algorithm)
         {
-            case SplineInterpolatorAlgorithm.Linear:
-                return new Spline(LinearSpline.Interpolate(x, y));
-
-            case SplineInterpolatorAlgorithm.Rigid:
-                return new Spline(CubicSpline.InterpolatePchip(x, y));
-
-            default:
-                return new Spline(
-                    CubicSpline.InterpolateHermite(
-                        x,
-                        y,
-                        points.OrderBy(p => p.Time).Select(p => p.Slope)));
+            case SplineInterpolatorAlgorithm.Linear: return new Spline(LinearSpline.Interpolate(x, y));
+            case SplineInterpolatorAlgorithm.Rigid: return new Spline(CubicSpline.InterpolatePchip(x, y));
+            default: return new Spline(
+                        CubicSpline.InterpolateHermite(
+                            x,
+                            y,
+                            points.OrderBy(p => p.Time).Select(p => p.Slope)));
         }
     }
 ```
@@ -256,9 +246,7 @@ Each segment is fitted after centering time within its interval.
     BaselineSegment FitSegment(double start, double end)
     {
         var points = GetInterpolatedDataPoints(start, end);
-
         var center = 0.5 * (start + end);
-
         var degree = Math.Min(Degree, points.Count - 1);
 
         var x = points
@@ -416,9 +404,7 @@ The estimated integration end is calculated from the peak apex and a multiple of
             descriptor.SignalToNoise);
 
         var apexOffset = descriptor.ApexOffset;
-
-        var endOffset =
-            apexOffset + NominalReturnTauMultiples * factor * tau;
+        var endOffset = apexOffset + NominalReturnTauMultiples * factor * tau;
 
         if (descriptor.ReturnOffset.HasValue)
         {
@@ -530,7 +516,6 @@ The reference heat can be estimated by matching injections directly or by fittin
     public void UpdateCorrectedPeakArea()
     {
         var area = RawPeakArea;
-
         var settings = Experiment.BufferSubtractionSettings;
 
         if (settings?.ReferenceExperiment != null)
@@ -670,8 +655,7 @@ The uncertainty assigned to the fitted buffer heat is based on residual spread:
     {
         var sum = points.Sum(point =>
         {
-            var residual =
-                point.Heat.Value - evaluate(point.InjectionNumber);
+            var residual = point.Heat.Value - evaluate(point.InjectionNumber);
 
             return residual * residual;
         });
@@ -695,8 +679,7 @@ All binding models evaluate an expected injection heat and compare this value wi
 
         foreach (var injection in Data.Injections.Where(inj => inj.Include))
         {
-            var residual =
-                injection.PeakArea - Evaluate(injection.ID, withoffset: true);
+            var residual = injection.PeakArea - Evaluate(injection.ID, withoffset: true);
 
             if (errorWeighted)
                 residual /= Math.Max(injection.SD, 1);
@@ -739,9 +722,7 @@ Several models first calculate the heat content of the cell in a given binding s
 The fitted offset is added in proportion to the amount injected:
 
 ```C#
-    predictedHeat =
-        differentialHeat +
-        offset * injection.InjectionMass;
+    predictedHeat = differentialHeat + offset * injection.InjectionMass;
 ```
 
 ## Thermodynamic Quantities
@@ -761,21 +742,17 @@ For models reporting an association constant `K`, the corresponding thermodynami
 The standard binding models treat the fitted `N` value as a factor applied to the cell-side binding-site concentration.
 
 ```C#
-    double siteConcentration =
-        N * cellConcentration;
+    double siteConcentration =  N * cellConcentration;
 
-    double titrantConcentrationEffective =
-        titrantConcentration;
+    double titrantConcentrationEffective = titrantConcentration;
 ```
 
 In syringe correction mode, the number of binding sites is fixed and the fitted parameter scales the syringe-side titrant concentration instead.
 
 ```C#
-    double siteConcentration =
-        fixedNumberOfSites * cellConcentration;
+    double siteConcentration = fixedNumberOfSites * cellConcentration;
 
-    double titrantConcentrationEffective =
-        syringeCorrectionFactor * titrantConcentration;
+    double titrantConcentrationEffective = syringeCorrectionFactor * titrantConcentration;
 ```
 
 The binding equations then operate on these effective concentrations.
@@ -821,9 +798,7 @@ The binding equations then operate on these effective concentrations.
             var X = titrant / sites;
             var C = 1.0 / (K * sites);
 
-            var bound =
-                1 + X + C -
-                Math.Sqrt(Math.Pow(1 + X + C, 2) - 4 * X);
+            var bound =  1 + X + C - Math.Sqrt(Math.Pow(1 + X + C, 2) - 4 * X);
 
             return Data.CellVolume * sites * H * bound / 2.0;
         }
@@ -846,8 +821,7 @@ The binding equations then operate on these effective concentrations.
             var N1 = GetSiteStoichiometry1();
             var N2 = GetSiteStoichiometry2();
 
-            var titrant =
-                titrantConcentration * GetSyringeFactor();
+            var titrant = titrantConcentration * GetSyringeFactor();
 
             var p =
                 Kd1 + Kd2 +
@@ -859,16 +833,12 @@ The binding equations then operate on these effective concentrations.
                 (Kd1 + Kd2) * titrant +
                 Kd1 * Kd2;
 
-            var r =
-                -titrant * Kd1 * Kd2;
+            var r =  -titrant * Kd1 * Kd2;
 
             var freeTitrant = FindFreeTitrant(p, q, r);
 
-            var theta1 =
-                K1 * freeTitrant / (1 + K1 * freeTitrant);
-
-            var theta2 =
-                K2 * freeTitrant / (1 + K2 * freeTitrant);
+            var theta1 = K1 * freeTitrant / (1 + K1 * freeTitrant);
+            var theta2 = K2 * freeTitrant / (1 + K2 * freeTitrant);
 
             return cellConcentration * Data.CellVolume *
                 (N1 * theta1 * Parameters[ParameterType.Enthalpy1] +
@@ -877,8 +847,7 @@ The binding equations then operate on these effective concentrations.
 
         double FindFreeTitrant(double p, double q, double r)
         {
-            return PositiveRoot(
-                x => x * x * x + p * x * x + q * x + r);
+            return PositiveRoot(x => x * x * x + p * x * x + q * x + r);
         }
     }
 ```
@@ -905,20 +874,12 @@ The competitive binding model describes titration of ligand `A` into a cell cont
                 ? n * titrantConcentration
                 : titrantConcentration;
 
-            var KB =
-                Math.Pow(10, ModelOptions[AttributeKey.PreboundLigandAffinity]);
+            var KB = Math.Pow(10, ModelOptions[AttributeKey.PreboundLigandAffinity]);
+            var HB = ModelOptions[AttributeKey.PreboundLigandEnthalpy];
+            var ligandB = ModelOptions[AttributeKey.PreboundLigandConc];
 
-            var HB =
-                ModelOptions[AttributeKey.PreboundLigandEnthalpy];
-
-            var ligandB =
-                ModelOptions[AttributeKey.PreboundLigandConc];
-
-            var siteConcentration =
-                stoichiometry * cellConcentration;
-
-            var initialSiteConcentration =
-                stoichiometry * Data.CellConcentration;
+            var siteConcentration = stoichiometry * cellConcentration;
+            var initialSiteConcentration = stoichiometry * Data.CellConcentration;
 
             var rA = titrantA / siteConcentration;
             var rB = ligandB / initialSiteConcentration;
@@ -926,19 +887,11 @@ The competitive binding model describes titration of ligand `A` into a cell cont
             var cA = KA * siteConcentration;
             var cB = KB * siteConcentration;
 
-            var a =
-                1.0 / cA + 1.0 / cB + rA + rB - 1.0;
+            var a = 1.0 / cA + 1.0 / cB + rA + rB - 1.0;
+            var b = (rA - 1.0) / cB + (rB - 1.0) / cA + 1.0 / (cA * cB);
+            var c = -1.0 / (cA * cB);
 
-            var b =
-                (rA - 1.0) / cB +
-                (rB - 1.0) / cA +
-                1.0 / (cA * cB);
-
-            var c =
-                -1.0 / (cA * cB);
-
-            var freeProteinFraction =
-                PhysicalRootOfCubic(a, b, c);
+            var freeProteinFraction = PhysicalRootOfCubic(a, b, c);
 
             var boundA =
                 rA * freeProteinFraction /
@@ -959,8 +912,7 @@ The injection heat is obtained from the common differential heat calculation:
 ```C#
     var dQ = DeltaHeatFromHeatContent(
         injectionIndex,
-        (cell, titrant) =>
-            GetHeatContentCompetitive(cell, titrant, n, HA, KA));
+        (cell, titrant) => GetHeatContentCompetitive(cell, titrant, n, HA, KA));
 ```
 
 ## Dissociation
@@ -988,8 +940,7 @@ the dimer concentration is calculated as:
 ```C#
     static double DimerFromTotal(double totalConcentration, double Ka)
     {
-        var discriminant =
-            1.0 + 8.0 * Ka * totalConcentration;
+        var discriminant = 1.0 + 8.0 * Ka * totalConcentration;
 
         var monomer =
             (-1.0 + Math.Sqrt(discriminant)) /
@@ -1010,25 +961,19 @@ The change in dimer amount following an injection determines the heat:
             ? 0.0
             : Data.Injections[injectionIndex - 1].ActualTitrantConcentration;
 
-        var concentrationAfter =
-            injection.ActualTitrantConcentration;
+        var concentrationAfter = injection.ActualTitrantConcentration;
 
-        var dimerInSyringe =
-            DimerFromTotal(Data.SyringeConcentration, Ka);
+        var dimerInSyringe = DimerFromTotal(Data.SyringeConcentration, Ka);
 
-        var dimerBefore =
-            DimerFromTotal(concentrationBefore, Ka);
-
-        var dimerAfter =
-            DimerFromTotal(concentrationAfter, Ka);
+        var dimerBefore = DimerFromTotal(concentrationBefore, Ka);
+        var dimerAfter = DimerFromTotal(concentrationAfter, Ka);
 
         var amountBefore =
             injection.Volume * dimerInSyringe +
             Data.CellVolume * dimerBefore -
             injection.Volume * dimerBefore;
 
-        var amountAfter =
-            Data.CellVolume * dimerAfter;
+        var amountAfter = Data.CellVolume * dimerAfter;
 
         return H * (amountAfter - amountBefore);
     }
@@ -1052,8 +997,7 @@ Global fitting combines several experiment models and applies constraints before
 
             foreach (var model in Models)
             {
-                var parameters =
-                    Parameters.GetParametersForModel(this, model);
+                var parameters = Parameters.GetParametersForModel(this, model);
 
                 residuals.AddRange(
                     model.LossFunctionResiduals(
@@ -1071,11 +1015,9 @@ Global fitting combines several experiment models and applies constraints before
 Parameters constrained to be the same for all experiments are copied from the global parameter set into each individual model.
 
 ```C#
-    if (GetConstraintForParameter(parameter.Key) ==
-        VariableConstraint.SameForAll)
+    if (GetConstraintForParameter(parameter.Key) == VariableConstraint.SameForAll)
     {
-        parameter.SetGlobal(
-            GlobalTable[parameter.Key].Value);
+        parameter.SetGlobal(GlobalTable[parameter.Key].Value);
     }
 ```
 
@@ -1084,9 +1026,7 @@ Parameters constrained to be the same for all experiments are copied from the gl
 For enthalpy constrained by a fitted heat-capacity change:
 
 ```C#
-    DeltaH(T) =
-        DeltaH(referenceTemperature) +
-        (T - referenceTemperature) * DeltaCp;
+    DeltaH(T) = DeltaH(referenceTemperature) + (T - referenceTemperature) * DeltaCp;
 ```
 
 The implementation assigns the corresponding enthalpy to each individual experiment model:
@@ -1095,8 +1035,7 @@ The implementation assigns the corresponding enthalpy to each individual experim
     if (GetConstraintForParameter(ParameterType.Enthalpy1) ==
         VariableConstraint.TemperatureDependent)
     {
-        var dT =
-            model.ExperimentTemperature - ReferenceTemperature;
+        var dT = model.ExperimentTemperature - ReferenceTemperature;
 
         var enthalpy =
             GlobalTable[ParameterType.Enthalpy1].Value +
@@ -1111,21 +1050,18 @@ The implementation assigns the corresponding enthalpy to each individual experim
 For an affinity constrained by Gibbs free energy:
 
 ```C#
-    K(T) =
-        Math.Exp(-DeltaG / (Energy.R * T));
+    K(T) = Math.Exp(-DeltaG / (Energy.R * T));
 
-    logK(T) =
-        Math.Log10(K(T));
+    logK(T) = Math.Log10(K(T));
 ```
 
 ```C#
     if (GetConstraintForParameter(ParameterType.Affinity1) ==
         VariableConstraint.TemperatureDependent)
     {
-        var K =
-            Math.Exp(
-                -GlobalTable[ParameterType.Gibbs1].Value /
-                (Energy.R * model.ExperimentTemperature));
+        var K = Math.Exp(
+                    -GlobalTable[ParameterType.Gibbs1].Value /
+                    (Energy.R * model.ExperimentTemperature));
 
         model.Parameters[ParameterType.Affinity1]
             .SetGlobal(Math.Log10(K));
@@ -1147,8 +1083,7 @@ For residual-based uncertainty estimation, synthetic injection heats are generat
 
         foreach (var injection in Injections.Where(inj => inj.Include))
         {
-            var fitted =
-                Model.EvaluateEnthalpy(injection.ID, withoffset: true);
+            var fitted = Model.EvaluateEnthalpy(injection.ID, withoffset: true);
 
             residuals.Add((
                 injection.Enthalpy - fitted,
@@ -1162,21 +1097,17 @@ For residual-based uncertainty estimation, synthetic injection heats are generat
 
         foreach (var injection in Injections)
         {
-            var fitted =
-                Model.EvaluateEnthalpy(injection.ID, withoffset: true);
+            var fitted = Model.EvaluateEnthalpy(injection.ID, withoffset: true);
 
             var residual = injection.Include
                 ? residuals[residualIndex++]
                 : (0.0, 0.0);
 
-            var fittedArea =
-                fitted * injection.InjectionMass;
+            var fittedArea = fitted * injection.InjectionMass;
 
-            var residualArea =
-                residual.Value * injection.InjectionMass;
+            var residualArea = residual.Value * injection.InjectionMass;
 
-            var residualSdArea =
-                residual.SD * injection.InjectionMass;
+            var residualSdArea = residual.SD * injection.InjectionMass;
 
             var syntheticInjection = injection.Copy();
 
@@ -1201,11 +1132,9 @@ The synthetic model is fitted repeatedly and successful fitted parameter sets ar
 
         for (int i = 0; i < BootstrapIterations; i++)
         {
-            var syntheticModel =
-                Model.GenerateSyntheticModel();
+            var syntheticModel = Model.GenerateSyntheticModel();
 
-            var solver =
-                new Solver { Model = syntheticModel };
+            var solver = new Solver { Model = syntheticModel };
 
             solver.Solve();
 
