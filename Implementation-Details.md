@@ -666,7 +666,7 @@ The uncertainty assigned to the fitted buffer heat is based on residual spread:
 
 # Models
 
-All binding models evaluate an expected injection heat and compare this value with the integrated experimental heat.
+All binding models evaluate an expected injection heat and compare this value with the integrated experimental heat. Binding constants are optimised as log10 parameters to improve numerical stability. All displayed equilibrium constants are shown as dissociation constants.
 
 ## Loss Function
 
