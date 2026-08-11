@@ -25,3 +25,5 @@ FT-ITC Analysis also supports derived analyses for temperature dependence, salt 
 FT-ITC Analysis is designed to make ITC data processing and analysis less dependent on a specific instrument computer or vendor software installation. You can work with your data on your own machine, which is useful when preparing figures, checking results before a meeting, or continuing analysis away from the laboratory.
 
 The same workflow also helps when data come from different instruments, sites, or export pipelines. Keeping processing, integration, fitting, and figure generation in one application makes it easier to compare experiments consistently across conditions and across projects.
+
+<!-- Wiki edit connectivity check: 2026-08-11 -->
