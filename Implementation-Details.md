@@ -1,1781 +1,411 @@
-This section describes the numerical methods implemented by FT-ITC Analysis. The code shown is simplified from the application source code for readability. Interface handling, validation, cancellation, persistence and exception handling are omitted unless they are required to understand the calculation.
+# Implementation Details
 
-# Baseline Correction
+This page describes the numerical methods currently implemented by FT-ITC Analysis. Code fragments are simplified pseudocode derived from the application source; they are not a public programming API. UI validation, cancellation, persistence, recovery, and platform-specific exception handling are omitted unless they affect the calculation.
 
-Peak integration is performed on baseline-corrected differential power values:
+The current implementation is organized around an `ExperimentData` object, a `DataProcessor`, model-specific analysis classes, `GlobalSolution`/`AnalysisResult` objects, and the native FTXTC persistence layer.
 
-```C#
-    correctedPower = measuredPower - baselinePower;
-```
-
-The program implements spline, polynomial and segmented baseline methods. By default, points inside integration regions are excluded from baseline fitting.
-
-## Spline Baseline
-
-The spline baseline is constructed from representative baseline points distributed through the non-integrated parts of the thermogram.
-
-```C#
-    public class SplineInterpolator : BaselineInterpolator
-    {
-        public int PointsPerInjection { get; set; }
-        public SplineInterpolatorAlgorithm Algorithm { get; set; }
-        public SplineHandleMode HandleMode { get; set; }
-
-        public List<SplinePoint> SplinePoints { get; private set; }
-
-        public override async Task Interpolate(CancellationToken token, bool replace = true)
-        {
-            var points = SplinePoints.Count == 0 || (replace && !IsLocked)
-                ? GetInitialPoints(PointsPerInjection)
-                : SplinePoints;
-
-            UpdateAutomaticSplineSlopes(points);
-
-            var spline = CreateSpline(points);
-
-            Baseline = Data.DataPoints
-                .Select(dp => spline.Evaluate(dp.Time))
-                .ToList();
-
-            SplinePoints = points;
-        }
-    }
-```
-
-Automatic spline points are placed in baseline regions before the first injection and after each injection peak.
-
-```C#
-    List<SplinePoint> GetInitialPoints(int pointsPerInjection)
-    {
-        var points = new List<SplinePoint>();
-
-        points.AddRange(GetInitialDelayPoints());
-
-        foreach (var injection in Data.Injections)
-        {
-            var start = injection.IntegrationEndTime;
-            var end = injection.Time + injection.Delay - 5;
-
-            var intervals = DivideInterval(start, end, pointsPerInjection);
-
-            foreach (var interval in intervals)
-            {
-                var time = 0.5 * (interval.Start + interval.End);
-                var power = GetRepresentativePower(interval.Start, interval.End);
-                var slope = DataPoint.Slope(GetInterpolatedDataPoints(interval.Start, interval.End));
-
-                points.Add(new SplinePoint(time, power, points.Count, slope));
-            }
-        }
-
-        return points;
-    }
-```
-
-The representative power value can be calculated from the mean, median or a volatility-weighted mean of the baseline points.
-
-```C#
-    double GetRepresentativePower(double start, double end)
-    {
-        var points = GetInterpolatedDataPoints(start, end);
-
-        switch (HandleMode)
-        {
-            case SplineHandleMode.Median: return DataPoint.Median(points);
-            case SplineHandleMode.MinVolatility: return DataPoint.VolatilityWeightedAverage(points);
-            default: return DataPoint.Mean(points);
-        }
-    }
-```
-
-The selected spline algorithm determines how the baseline is interpolated between points.
-
-```C#
-    Spline CreateSpline(List<SplinePoint> points)
-    {
-        var x = points.OrderBy(p => p.Time).Select(p => p.Time);
-        var y = points.OrderBy(p => p.Time).Select(p => (double)p.Power);
-
-        switch (Algorithm)
-        {
-            case SplineInterpolatorAlgorithm.Linear: return new Spline(LinearSpline.Interpolate(x, y));
-            case SplineInterpolatorAlgorithm.Rigid: return new Spline(CubicSpline.InterpolatePchip(x, y));
-            default: return new Spline(
-                        CubicSpline.InterpolateHermite(
-                            x,
-                            y,
-                            points.OrderBy(p => p.Time).Select(p => p.Slope)));
-        }
-    }
-```
-
-For the smooth spline mode, automatic slopes are estimated from a curvature-penalized guide spline. Locked and user-defined points are assigned a greater fitting weight.
-
-```C#
-    Spline CreatePenalizedSmoothingSpline(List<SplinePoint> points)
-    {
-        var x = points.Select(p => p.Time).ToArray();
-        var y = points.Select(p => (double)p.Power).ToArray();
-
-        var matrix = DiagonalPointWeightMatrix(points);
-
-        matrix += SmoothSplinePenalty * SecondDifferencePenaltyMatrix(points.Count);
-
-        var target = PointWeightVector(points) * y;
-
-        var smoothedValues = matrix.Solve(target);
-
-        return new Spline(
-            CubicSpline.InterpolateNaturalSorted(x, smoothedValues));
-    }
-```
-
-## Polynomial Baseline
-
-The polynomial baseline fits one polynomial function to all baseline points outside the integration regions. After each fit, strong residual outliers are removed and the polynomial is refitted.
-
-```C#
-    public class PolynomialLeastSquaresInterpolator : BaselineInterpolator
-    {
-        public int Degree { get; set; } = 12;
-        public double ZLimit { get; set; } = 2;
-
-        double[] fit;
-
-        public override async Task Interpolate(CancellationToken token, bool replace = true)
-        {
-            var x = Data.DataPoints
-                .Where(dp => !IsInsideIntegrationRegion(dp.Time))
-                .Select(dp => (double)dp.Time)
-                .ToArray();
-
-            var y = Data.DataPoints
-                .Where(dp => !IsInsideIntegrationRegion(dp.Time))
-                .Select(dp => (double)dp.Power)
-                .ToArray();
-
-            fit = MathNet.Numerics.Fit.Polynomial(x, y, Degree);
-
-            var previousResidualSum = double.PositiveInfinity;
-            var residualSum = ResidualSumOfSquares(x, y, fit);
-
-            while (Math.Abs(previousResidualSum - residualSum) > double.Epsilon)
-            {
-                var residuals = Residuals(x, y, fit);
-                var mean = residuals.Average();
-                var sd = Math.Sqrt(residualSum / (residuals.Length - 1));
-
-                var retained = residuals
-                    .Select((residual, i) => new { residual, i })
-                    .Where(p => Math.Abs(p.residual - mean) / sd < ZLimit)
-                    .Select(p => p.i)
-                    .ToArray();
-
-                x = retained.Select(i => x[i]).ToArray();
-                y = retained.Select(i => y[i]).ToArray();
-
-                previousResidualSum = residualSum;
-
-                fit = MathNet.Numerics.Fit.Polynomial(x, y, Degree);
-                residualSum = ResidualSumOfSquares(x, y, fit);
-            }
-
-            Baseline = Data.DataPoints
-                .Select(dp => new Energy(
-                    MathNet.Numerics.Polynomial.Evaluate(dp.Time, fit)))
-                .ToList();
-        }
-    }
-```
-
-## Segmented Baseline
-
-The segmented baseline fits local polynomial functions in the baseline regions surrounding each injection. It is intended for thermograms where the baseline drift changes locally and should not be represented by one global polynomial.
-
-```C#
-    public class SegmentedBaselineInterpolator : BaselineInterpolator
-    {
-        public int Degree { get; set; } = 1;
-
-        public List<BaselineSegment> Segments { get; private set; }
-
-        public override async Task Interpolate(CancellationToken token, bool replace = true)
-        {
-            Segments = CreateSegments();
-
-            Baseline = Data.DataPoints
-                .Select(dp => new Energy(EvaluateBaseline(dp.Time)))
-                .ToList();
-        }
-    }
-```
-
-One segment is fitted before the first integrated peak, followed by one segment after each injection.
-
-```C#
-    List<BaselineSegment> CreateSegments()
-    {
-        var segments = new List<BaselineSegment>();
-
-        var firstInjection = Data.Injections.First();
-
-        segments.Add(FitSegment(
-            Data.DataPoints.First().Time,
-            firstInjection.IntegrationStartTime));
-
-        for (int i = 0; i < Data.Injections.Count; i++)
-        {
-            var injection = Data.Injections[i];
-
-            var start = injection.IntegrationEndTime;
-
-            var end = i < Data.Injections.Count - 1
-                ? Data.Injections[i + 1].IntegrationStartTime
-                : Data.DataPoints.Last().Time;
-
-            segments.Add(FitSegment(start, end));
-        }
-
-        return segments;
-    }
-```
+## Baseline Correction
 
-Each segment is fitted after centering time within its interval.
+For a thermogram data point with measured differential power `measuredPower` and interpolated baseline `baselinePower`, the corrected signal is:
 
-```C#
-    BaselineSegment FitSegment(double start, double end)
-    {
-        var points = GetInterpolatedDataPoints(start, end);
-        var center = 0.5 * (start + end);
-        var degree = Math.Min(Degree, points.Count - 1);
-
-        var x = points
-            .Select(dp => (double)dp.Time - center)
-            .ToArray();
-
-        var y = points
-            .Select(dp => (double)dp.Power)
-            .ToArray();
-
-        var coefficients =
-            MathNet.Numerics.Fit.Polynomial(x, y, degree);
-
-        return new BaselineSegment(center, coefficients);
-    }
-
-    class BaselineSegment
-    {
-        public double CenterTime { get; }
-        public double[] Coefficients { get; }
-
-        public double Evaluate(double time)
-        {
-            var x = time - CenterTime;
-            var value = 0.0;
-
-            for (int i = 0; i < Coefficients.Length; i++)
-                value += Coefficients[i] * Math.Pow(x, i);
-
-            return value;
-        }
-    }
-```
-
-Inside each integrated peak, the fitted segment before the peak and the segment after the peak are linearly blended.
-
-```C#
-    double EvaluateBaseline(double time)
-    {
-        foreach (var injection in Data.Injections)
-        {
-            if (time >= injection.IntegrationStartTime &&
-                time <= injection.IntegrationEndTime)
-            {
-                var left = SegmentBeforeInjection(injection);
-                var right = SegmentAfterInjection(injection);
-
-                var weight =
-                    (time - injection.IntegrationStartTime) /
-                    (injection.IntegrationEndTime - injection.IntegrationStartTime);
-
-                return (1 - weight) * left.Evaluate(time)
-                     + weight * right.Evaluate(time);
-            }
-        }
-
-        return SegmentContaining(time).Evaluate(time);
-    }
-```
-
-# Peak Integration
-
-## The Integration Math
-
-Each injection is associated with an integrated peak. Peak integration is performed by summing the baseline-corrected differential power over the selected integration interval.
-
-```C#
-    public void Integrate()
-    {
-        var data = Experiment.BaseLineCorrectedDataPoints
-            .Where(dp =>
-                dp.Time > IntegrationStartTime &&
-                dp.Time < IntegrationEndTime);
-
-        var area = 0.0;
-        var previousTime = IntegrationStartTime;
-
-        foreach (var dp in data)
-        {
-            var dt = dp.Time - previousTime;
-
-            area += dp.Power * dt;
-
-            previousTime = dp.Time;
-        }
-
-        var sd = EstimateError2();
-
-        SetPeakArea(new FloatWithError(area, sd));
-    }
-```
-
-The raw integrated heat is retained before optional buffer subtraction is applied.
-
-```C#
-    public void SetPeakArea(FloatWithError area)
-    {
-        RawPeakArea = area;
-
-        UpdateCorrectedPeakArea();
-
-        HeatDirection =
-            PeakArea > 3 * PeakArea.SD ? PeakHeatDirection.Endothermal :
-            PeakArea < -3 * PeakArea.SD ? PeakHeatDirection.Exothermal :
-            PeakHeatDirection.Unknown;
-
-        IsIntegrated = true;
-    }
-```
-
-## Automatic Integration Length
-
-Automatic integration-length estimation uses an observed peak-decay timescale. Each peak is analyzed individually, and its estimated decay time is regularized toward the typical decay time of the full experiment.
-
-```C#
-    public static float[] EstimateEndOffsets(ExperimentData experiment, float factor)
-    {
-        var descriptors = experiment.Injections
-            .Select(injection => AnalyzeInjection(experiment, injection))
-            .ToArray();
-
-        var globalTau = EstimateGlobalTau(experiment, descriptors);
-
-        var endOffsets = new float[experiment.Injections.Count];
-
-        for (int i = 0; i < experiment.Injections.Count; i++)
-        {
-            endOffsets[i] = EstimateEndOffset(
-                experiment.Injections[i],
-                descriptors[i],
-                globalTau,
-                experiment.TimeStep,
-                factor);
-        }
-
-        return endOffsets;
-    }
+```text
+correctedPower = measuredPower - baselinePower
 ```
-
-The estimated integration end is calculated from the peak apex and a multiple of the decay time.
-
-```C#
-    static float EstimateEndOffset(
-        InjectionData injection,
-        PeakShapeDescriptor descriptor,
-        double globalTau,
-        double dt,
-        float factor)
-    {
-        var tau = descriptor.LocalTau;
-
-        tau = RegularizeTowardsGlobalTau(
-            tau,
-            globalTau,
-            descriptor.SignalToNoise);
-
-        var apexOffset = descriptor.ApexOffset;
-        var endOffset = apexOffset + NominalReturnTauMultiples * factor * tau;
-
-        if (descriptor.ReturnOffset.HasValue)
-        {
-            var observedReturn = Math.Min(
-                descriptor.ReturnOffset.Value,
-                apexOffset + MaxReturnClampTauMultiples * tau);
-
-            endOffset = Math.Max(endOffset, observedReturn);
-        }
-
-        return (float)endOffset;
-    }
-```
-
-## Peak Integration Errors
-
-When performing peak integration, the uncertainty of the integrated heat is estimated from the baseline-corrected differential power surrounding the peak.
-
-```C#
-    private double EstimateError2()
-    {
-        var baseline = Experiment.BaseLineCorrectedDataPoints
-            .Where(dp =>
-                dp.Time >= baseline_start_time &&
-                dp.Time <= baseline_end_time &&
-                !(dp.Time > baseline_exclude_start_time &&
-                  dp.Time < baseline_exclude_end_time))
-            .ToList();
-
-        var median = Statistics.Median(
-            baseline.Select(dp => dp.Power).ToList());
-
-        var mad = Statistics.Median(
-            baseline.Select(dp => Math.Abs(dp.Power - median)).ToList());
-
-        var sigma0 = 1.4826 * mad;
-        var cap = 6 * sigma0;
-
-        var sumSquares = 0.0;
-        var pointsBefore = 0;
-        var pointsAfter = 0;
-
-        foreach (var dp in baseline)
-        {
-            var power = Math.Clamp(dp.Power, -cap, cap);
-
-            sumSquares += power * power;
-
-            if (dp.Time <= baseline_exclude_start_time)
-                pointsBefore++;
-            else
-                pointsAfter++;
-        }
-
-        var sigmaPower =
-            Math.Sqrt(sumSquares / (baseline.Count - 1));
-
-        var dt = Experiment.TimeStep;
-
-        var r = Statistics.EstimateAutoCorrelation(baseline, 2 * dt);
-
-        var integrationVariance =
-            Statistics.Ar1SumVarFactor(integrationPointCount, r);
-
-        var sigmaIntegration =
-            sigmaPower * dt * Math.Sqrt(integrationVariance);
 
-        var baselineVariance =
-            Statistics.Ar1SumVarFactor(pointsBefore, r) +
-            Statistics.Ar1SumVarFactor(pointsAfter, r);
+The `DataProcessor` subtracts the selected baseline and then integrates every injection over its current integration interval. Unless the processor option is changed, data points inside integration regions are excluded from baseline fitting. Processing can be locked; a locked processor does not re-interpolate or allow graphical integration/spline edits.
 
-        var sigmaBaseline =
-            sigmaPower *
-            Math.Sqrt(baselineVariance) /
-            baseline.Count *
-            IntegrationLength;
+The current workspace exposes spline, polynomial, and segmented baselines. The core also retains an asymmetric least-squares interpolator for compatibility with older data or internal workflows; it is not one of the current cross-platform workspace choices.
 
-        return Math.Sqrt(
-            sigmaIntegration * sigmaIntegration +
-            sigmaBaseline * sigmaBaseline);
-    }
-```
-
-The autocorrelation variance correction is calculated as:
-
-```C#
-    public static double Ar1SumVarFactor(int n, double r)
-    {
-        var sum = 0.0;
+### Spline baseline
 
-        for (int k = 1; k < n; k++)
-            sum += (n - k) * Math.Pow(r, k);
+The spline interpolator places representative control points in the initial-delay region and in the non-integrated region of each injection. The point count is controlled by the **Sparse**, **Balanced**, or **Dense** density setting:
 
-        return n + 2 * sum;
-    }
-```
+* Sparse places one automatically generated point per injection scope.
+* Balanced places one or two points depending on the fraction of the scope occupied by the integration region.
+* Dense increases the count as more of the injection scope remains available for baseline estimation, with the implementation’s configured maximum.
 
-# Buffer Subtraction
+Representative control-point values use one of three handle modes:
 
-Buffer subtraction removes integrated heats estimated from a processed reference-buffer experiment.
+* **Mean:** arithmetic mean of the available baseline samples.
+* **Median:** median of the available baseline samples.
+* **Min volatility:** volatility-weighted average of the available samples.
 
-```C#
-    correctedHeat = rawHeat - referenceHeat;
-```
+When **Linear** interpolation is selected, the baseline is the piecewise-linear interpolation of the control points. **Smooth** interpolation uses a cubic Hermite spline. Its slopes are estimated from a curvature-penalized guide spline and are replaced by the exact segment slope for control-point pairs explicitly marked as linear.
 
-The reference heat can be estimated by matching injections directly or by fitting a background function to the reference experiment.
-
-```C#
-    public void UpdateCorrectedPeakArea()
-    {
-        var area = RawPeakArea;
-        var settings = Experiment.BufferSubtractionSettings;
-
-        if (settings?.ReferenceExperiment != null)
-        {
-            var model = BufferSubtractionCalculator.BuildModel(
-                settings.ReferenceExperiment,
-                settings);
-
-            if (model.TryEvaluate(ID + 1, out var referenceHeat))
-                area -= referenceHeat;
-        }
-
-        PeakArea = area;
-    }
-```
+The smooth guide fit minimizes a weighted point error plus a second-difference curvature penalty. Locked or user-defined points receive a larger point weight than automatically generated points. When automatic points are regenerated, locked points are merged into the generated set rather than duplicated.
 
-## Matched Injection Subtraction
-
-Matched subtraction first attempts to use the corresponding included and integrated injection from the buffer experiment. If the matching injection cannot be used, neighbouring valid injections are substituted.
-
-```C#
-    static bool TryGetMatchedReferenceHeat(
-        ExperimentData reference,
-        double injectionNumber,
-        out FloatWithError heat)
-    {
-        var index = (int)Math.Round(injectionNumber) - 1;
-
-        if (IsValidReferenceInjection(reference.Injections[index]))
-        {
-            heat = reference.Injections[index].RawPeakArea;
-            return true;
-        }
-
-        var previous = FindPreviousValidInjection(reference, index);
-        var next = FindNextValidInjection(reference, index);
-
-        if (previous != null && next != null)
-        {
-            heat = FWEMath.Average(
-                previous.RawPeakArea,
-                next.RawPeakArea);
-
-            return true;
-        }
-
-        if (previous != null)
-        {
-            heat = previous.RawPeakArea;
-            return true;
-        }
-
-        if (next != null)
-        {
-            heat = next.RawPeakArea;
-            return true;
-        }
-
-        return false;
-    }
+```text
+fitMatrix = pointWeights + smoothPenalty * secondDifferencePenalty
+target    = pointWeights * pointValues
+smoothed  = solve(fitMatrix, target)
+guide     = naturalCubicSpline(times, smoothed)
 ```
 
-## Linear Buffer Subtraction
+Spline control points can be moved or inserted. Moving or editing a point locks it so that later automatic regeneration preserves the user’s change. A converted polynomial or segmented baseline is represented as a spline with generated control points and then processed through the same spline workflow.
 
-The linear method fits a linear background against injection number.
+### Polynomial baseline
 
-```C#
-    static BufferSubtractionModel BuildLinearModel(ExperimentData reference)
-    {
-        var points = GetValidReferencePoints(reference).ToList();
+The polynomial interpolator fits one polynomial to the time/power samples outside the selected integration regions. The current default degree is 12 and the default residual z-limit is 2; both are persisted as processor settings.
 
-        var x = points.Select(p => p.InjectionNumber).ToArray();
-        var y = points.Select(p => p.Heat.Value).ToArray();
+The fit repeatedly evaluates residuals, rejects samples whose absolute residual z-score exceeds the limit, refits, and stops when the residual sum of squares no longer changes materially or cancellation is requested:
 
-        var fit = MathNet.Numerics.Fit.Line(x, y);
+```text
+points = samples outside integration regions
+fit    = polynomialLeastSquares(points, degree)
 
-        var intercept = fit.A;
-        var slope = fit.B;
-
-        var residualSd = EstimateResidualSd(
-            points,
-            i => intercept + slope * i,
-            parameterCount: 2);
-
-        return new BufferSubtractionModel(
-            i => new FloatWithError(
-                intercept + slope * i,
-                residualSd));
-    }
-```
-
-## Exponential-Decay Buffer Subtraction
-
-The exponential-decay method fits a decaying background against injection number.
-
-```C#
-    static BufferSubtractionModel BuildExponentialDecayModel(
-        ExperimentData reference)
-    {
-        var points = GetValidReferencePoints(reference).ToList();
-
-        var x = points.Select(p => p.InjectionNumber).ToArray();
-        var y = points.Select(p => p.Heat.Value).ToArray();
-
-        var fit = MathNet.Numerics.Fit.Curve(
-            x,
-            y,
-            (offset, amplitude, logRate, i) =>
-                offset + amplitude * Math.Exp(-Math.Exp(logRate) * i),
-            offsetGuess: y.Last(),
-            amplitudeGuess: y.First() - y.Last(),
-            logRateGuess: Math.Log(0.1));
-
-        var offset = fit.P0;
-        var amplitude = fit.P1;
-        var logRate = fit.P2;
-
-        var residualSd = EstimateResidualSd(
-            points,
-            i => offset + amplitude * Math.Exp(-Math.Exp(logRate) * i),
-            parameterCount: 3);
-
-        return new BufferSubtractionModel(
-            i => new FloatWithError(
-                offset + amplitude * Math.Exp(-Math.Exp(logRate) * i),
-                residualSd));
-    }
-```
-
-The uncertainty assigned to the fitted buffer heat is based on residual spread:
-
-```C#
-    static double EstimateResidualSd(
-        List<BufferSubtractionReferencePoint> points,
-        Func<double, double> evaluate,
-        int parameterCount)
-    {
-        var sum = points.Sum(point =>
-        {
-            var residual = point.Heat.Value - evaluate(point.InjectionNumber);
-
-            return residual * residual;
-        });
-
-        return Math.Sqrt(sum / (points.Count - parameterCount));
-    }
+repeat:
+    residuals = observed - evaluate(fit)
+    retain    = abs(residual - mean) / sd < zLimit
+    fit       = polynomialLeastSquares(retained, degree)
+until residual sum is stable
 ```
-
-# Models
 
-All binding models evaluate an expected injection heat and compare this value with the integrated experimental heat. Binding constants are optimised as log10 parameters to improve numerical stability. All displayed equilibrium constants are shown as dissociation constants.
+The final polynomial is evaluated at every thermogram time point, including the integrated regions. This is why changing integration boundaries can also change a polynomial baseline when integrated samples are excluded from the fit.
 
-## Loss Function
+### Segmented baseline
 
-```C#
-    public double LossFunction(double[] parameters, bool errorWeighted)
-    {
-        Parameters.UpdateFromArray(parameters);
+The segmented interpolator fits local polynomials centered on their segment intervals. The degree is clamped to 0, 1, or 2.
 
-        var loss = 0.0;
+One initial-delay segment is fitted before the first injection. One injection-scope segment is fitted after each injection’s integration end and up to the next injection’s integration start or the end of the thermogram. The segment fit uses available non-integrated samples and falls back to nearby/raw samples when a segment has no eligible samples.
 
-        foreach (var injection in Data.Injections.Where(inj => inj.Include))
-        {
-            var residual = injection.PeakArea - Evaluate(injection.ID, withoffset: true);
+Inside an integration region, the baseline is a linear blend between the segment before the injection and the segment associated with that injection:
 
-            if (errorWeighted)
-                residual /= Math.Max(injection.SD, 1);
-
-            loss += residual * residual;
-        }
-
-        return loss;
-    }
+```text
+weight = clamp((time - integrationStart) /
+               (integrationEnd - integrationStart), 0, 1)
+baseline = (1 - weight) * leftSegment(time)
+         + weight * rightSegment(time)
 ```
-
-## Differential Heat Calculation
-
-Several models first calculate the heat content of the cell in a given binding state and then determine the heat associated with an injection from the change in heat content.
-
-```C#
-    protected double DeltaHeatFromHeatContent(
-        int injectionIndex,
-        Func<double, double, double> heatContent)
-    {
-        var injection = Data.Injections[injectionIndex];
-
-        var Qafter = heatContent(
-            injection.ActualCellConcentration,
-            injection.ActualTitrantConcentration);
 
-        var previous = GetReferencePreStateConcentrations(injectionIndex);
+The exact segment bounds, centers, polynomial coefficients, and injection identifiers are part of the saved processor state.
 
-        var Qbefore = heatContent(
-            previous.CellConcentration,
-            previous.TitrantConcentration);
+## Peak Integration
 
-        return Qafter
-            + (injection.Volume / Data.CellVolume)
-            * ((Qafter + Qbefore) / 2.0)
-            - Qbefore;
-    }
-```
+For injection `i`, the processor integrates the baseline-corrected samples strictly inside the selected interval. The implementation uses a left-rectangle accumulation over successive sample intervals:
 
-The fitted offset is added in proportion to the amount injected:
+```text
+area = 0
+t    = integrationStart
 
-```C#
-    predictedHeat = differentialHeat + offset * injection.InjectionMass;
+for point in correctedPoints where start < time < end:
+    area += point.power * (point.time - t)
+    t = point.time
 ```
 
-## Thermodynamic Quantities
+The raw integrated area is stored separately from the optional buffer-subtracted area. The injection also records its actual cell concentration, actual titrant concentration, concentration ratio, inclusion state, heat direction, and uncertainty.
 
-For models reporting an association constant `K`, the corresponding thermodynamic quantities are:
+### Integration length modes
 
-```C#
-    Kd = 1.0 / K;
+The processor supports time-based, factor-based, and fit-based integration lengths.
 
-    DeltaG = -Energy.R * TemperatureKelvin * Math.Log(K);
-
-    TDeltaS = DeltaG - DeltaH;
-```
+* **Time:** clamps a requested end offset between the integration start and the injection delay.
+* **Factor:** estimates a peak end offset from injection shape descriptors and scales it by the requested factor. The estimator uses local peak amplitude, noise, a fitted/estimated decay timescale, and a global timescale to keep the result within configured bounds.
+* **Fit:** iteratively fits injection peak offsets. The data processor limits the peak-fit pass count and records whether the fitted regions changed or converged.
 
-## Syringe Correction Mode
+Integration start times are also clamped so that they remain inside the preceding data scope and leave at least the minimum integration interval.
 
-The standard binding models treat the fitted `N` value as a factor applied to the cell-side binding-site concentration.
+### Integrated-heat uncertainty
 
-```C#
-    double siteConcentration =  N * cellConcentration;
+The injection error estimate is derived from corrected baseline points surrounding the integration region and from corrected samples inside the integration region. The baseline noise scale is robustly estimated from the median absolute deviation:
 
-    double titrantConcentrationEffective = titrantConcentration;
+```text
+sigma0 = 1.4826 * median(abs(baselinePower - median(baselinePower)))
+cap    = 6 * sigma0
 ```
 
-In syringe correction mode, the number of binding sites is fixed and the fitted parameter scales the syringe-side titrant concentration instead.
+The baseline samples are capped at this scale when calculating the RMS noise `sigma_p`. An AR(1)-style autocorrelation factor is estimated from the surrounding baseline points. If `dt` is the sampling interval, `n_int` is the number of integrated samples, `n_before` and `n_after` are the surrounding baseline counts, and `T_int` is the integration length, the implementation combines:
 
-```C#
-    double siteConcentration = fixedNumberOfSites * cellConcentration;
+```text
+sumVarInt = AR1SumVarianceFactor(n_int, autocorrelation)
+sigma_q_int = sigma_p * dt * sqrt(sumVarInt)
 
-    double titrantConcentrationEffective = syringeCorrectionFactor * titrantConcentration;
-```
+sumVarBaseline = AR1SumVarianceFactor(n_before, autocorrelation)
+                + AR1SumVarianceFactor(n_after, autocorrelation)
+sigma_q_bl = sigma_p * sqrt(sumVarBaseline) / baselineCount * T_int
 
-The binding equations then operate on these effective concentrations.
-
-## One-Set-Of-Sites
-
-```C#
-    public class OneSetOfSites : Model
-    {
-        public override double Evaluate(int injectionIndex, bool withoffset = true)
-        {
-            var n = Parameters[ParameterType.Nvalue1];
-            var H = Parameters[ParameterType.Enthalpy1];
-            var K = Math.Pow(10, Parameters[ParameterType.Affinity1]);
-
-            var dQ = DeltaHeatFromHeatContent(
-                injectionIndex,
-                (cell, titrant) => GetHeatContent(cell, titrant, n, H, K));
-
-            if (withoffset)
-                dQ += Parameters[ParameterType.Offset] *
-                      Data.Injections[injectionIndex].InjectionMass;
-
-            return dQ;
-        }
-
-        double GetHeatContent(
-            double cellConcentration,
-            double titrantConcentration,
-            double n,
-            double H,
-            double K)
-        {
-            var nc = UseSyringeCorrectionMode
-                ? ModelOptions[AttributeKey.NumberOfSites1].DoubleValue
-                : n;
-
-            var ns = UseSyringeCorrectionMode ? n : 1;
-
-            var sites = nc * cellConcentration;
-            var titrant = ns * titrantConcentration;
-
-            var X = titrant / sites;
-            var C = 1.0 / (K * sites);
-
-            var bound =  1 + X + C - Math.Sqrt(Math.Pow(1 + X + C, 2) - 4 * X);
-
-            return Data.CellVolume * sites * H * bound / 2.0;
-        }
-    }
+sigma_q = sqrt(sigma_q_int^2 + sigma_q_bl^2)
 ```
-
-## Two-Sets-Of-Sites
-
-```C#
-    public class TwoSetsOfSites : Model
-    {
-        double GetHeatContent(double cellConcentration, double titrantConcentration)
-        {
-            var K1 = Math.Pow(10, Parameters[ParameterType.Affinity1]);
-            var K2 = Math.Pow(10, Parameters[ParameterType.Affinity2]);
-
-            var Kd1 = 1.0 / K1;
-            var Kd2 = 1.0 / K2;
 
-            var N1 = GetSiteStoichiometry1();
-            var N2 = GetSiteStoichiometry2();
+Insufficient baseline or integration samples produce no usable error estimate rather than a fabricated precision. The stored error is propagated to result tables, error bars, confidence-band calculations, and optional fit weighting.
 
-            var titrant = titrantConcentration * GetSyringeFactor();
+## Buffer Subtraction
 
-            var p =
-                Kd1 + Kd2 +
-                (N1 + N2) * cellConcentration -
-                titrant;
+Buffer subtraction attaches a reference-experiment identifier and a subtraction method to the target experiment. The raw target peak area remains unchanged; the current corrected peak area is calculated by subtracting a reference heat when the reference model can be evaluated.
 
-            var q =
-                (Kd2 * N1 + Kd1 * N2) * cellConcentration -
-                (Kd1 + Kd2) * titrant +
-                Kd1 * Kd2;
+The reference experiment must be distinct from the target and cannot itself be configured as a buffer-subtracted reference. Only included and integrated reference injections are valid for fitted background models.
 
-            var r =  -titrant * Kd1 * Kd2;
+### Matched injection
 
-            var freeTitrant = FindFreeTitrant(p, q, r);
+Matched subtraction first tries the reference injection with the same one-based injection number. If it is unavailable, the implementation searches for the nearest valid previous and next reference injections. If both exist, their `FloatWithError` values are averaged; otherwise the available side is used.
 
-            var theta1 = K1 * freeTitrant / (1 + K1 * freeTitrant);
-            var theta2 = K2 * freeTitrant / (1 + K2 * freeTitrant);
+### Linear background
 
-            return cellConcentration * Data.CellVolume *
-                (N1 * theta1 * Parameters[ParameterType.Enthalpy1] +
-                 N2 * theta2 * Parameters[ParameterType.Enthalpy2]);
-        }
+The linear model fits valid reference heat values against one-based injection number:
 
-        double FindFreeTitrant(double p, double q, double r)
-        {
-            return PositiveRoot(x => x * x * x + p * x * x + q * x + r);
-        }
-    }
+```text
+referenceHeat(n) = intercept + slope * n
 ```
 
-## Competitive Binding
-
-The competitive binding model describes titration of ligand `A` into a cell containing macromolecule pre-bound to ligand `B`.
-
-```C#
-    public class CompetitiveBinding : Model
-    {
-        double GetHeatContentCompetitive(
-            double cellConcentration,
-            double titrantConcentration,
-            double n,
-            double HA,
-            double KA)
-        {
-            var stoichiometry = UseSyringeCorrectionMode
-                ? ModelOptions[AttributeKey.NumberOfSites1].DoubleValue
-                : n;
-
-            var titrantA = UseSyringeCorrectionMode
-                ? n * titrantConcentration
-                : titrantConcentration;
-
-            var KB = Math.Pow(10, ModelOptions[AttributeKey.PreboundLigandAffinity]);
-            var HB = ModelOptions[AttributeKey.PreboundLigandEnthalpy];
-            var ligandB = ModelOptions[AttributeKey.PreboundLigandConc];
-
-            var siteConcentration = stoichiometry * cellConcentration;
-            var initialSiteConcentration = stoichiometry * Data.CellConcentration;
-
-            var rA = titrantA / siteConcentration;
-            var rB = ligandB / initialSiteConcentration;
-
-            var cA = KA * siteConcentration;
-            var cB = KB * siteConcentration;
-
-            var a = 1.0 / cA + 1.0 / cB + rA + rB - 1.0;
-            var b = (rA - 1.0) / cB + (rB - 1.0) / cA + 1.0 / (cA * cB);
-            var c = -1.0 / (cA * cB);
-
-            var freeProteinFraction = PhysicalRootOfCubic(a, b, c);
-
-            var boundA =
-                rA * freeProteinFraction /
-                (1.0 / cA + freeProteinFraction);
-
-            var boundB =
-                rB * freeProteinFraction /
-                (1.0 / cB + freeProteinFraction);
-
-            return Data.CellVolume * siteConcentration *
-                (HA * boundA + HB * boundB);
-        }
-    }
-```
-
-The injection heat is obtained from the common differential heat calculation:
-
-```C#
-    var dQ = DeltaHeatFromHeatContent(
-        injectionIndex,
-        (cell, titrant) => GetHeatContentCompetitive(cell, titrant, n, HA, KA));
-```
+The residual standard deviation is stored with the evaluated reference heat when enough points remain to estimate it.
 
-## Dissociation
+### Exponential-decay background
 
-The dissociation model describes dilution-induced dissociation of a preformed homodimer:
+The exponential model requires at least three valid reference points and fits:
 
-```C#
-    2 M <=> D
+```text
+referenceHeat(n) = offset + amplitude * exp(-exp(logRate) * n)
 ```
 
-with:
+If the nonlinear fit fails, the model becomes unavailable for the target while the rest of the application remains usable. The fitted model’s residual spread is included in the reference heat uncertainty.
 
-```C#
-    Ka = [D] / [M]^2;
-```
+## Models and Fitting
 
-For a total monomer-equivalent concentration:
+The model-selection list currently contains four models:
 
-```C#
-    C = [M] + 2[D];
-```
+* One-Set-Of-Sites.
+* Two-Sets-Of-Sites.
+* Competitive Binding.
+* Dissociation.
 
-the dimer concentration is calculated as:
+Other model types remain represented by the core enum for compatibility or future work but are not returned by the current model-selection factory.
 
-```C#
-    static double DimerFromTotal(double totalConcentration, double Ka)
-    {
-        var discriminant = 1.0 + 8.0 * Ka * totalConcentration;
+### Loss function
 
-        var monomer =
-            (-1.0 + Math.Sqrt(discriminant)) /
-            (4.0 * Ka);
+For each included injection, the model residual is the observed corrected peak area minus the model evaluation including the fitted offset:
 
-        return Ka * monomer * monomer;
-    }
+```text
+residual = injection.PeakArea - model.Evaluate(injection.ID, withOffset: true)
 ```
-
-The change in dimer amount following an injection determines the heat:
-
-```C#
-    double GetDeltaHeat(int injectionIndex, double H, double Ka)
-    {
-        var injection = Data.Injections[injectionIndex];
-
-        var concentrationBefore = injectionIndex == 0
-            ? 0.0
-            : Data.Injections[injectionIndex - 1].ActualTitrantConcentration;
-
-        var concentrationAfter = injection.ActualTitrantConcentration;
-
-        var dimerInSyringe = DimerFromTotal(Data.SyringeConcentration, Ka);
-
-        var dimerBefore = DimerFromTotal(concentrationBefore, Ka);
-        var dimerAfter = DimerFromTotal(concentrationAfter, Ka);
-
-        var amountBefore =
-            injection.Volume * dimerInSyringe +
-            Data.CellVolume * dimerBefore -
-            injection.Volume * dimerBefore;
 
-        var amountAfter = Data.CellVolume * dimerAfter;
+With error weighting enabled, the residual is divided by the injection peak-area error. If that error is unavailable or non-positive, the implementation uses the mean of the other positive finite errors; if none exist, it uses a small numerical fallback. The objective is the sum of squared residuals. Global fitting sums the member-model losses after applying the global parameter mapping.
 
-        return H * (amountAfter - amountBefore);
-    }
-```
+Fitted affinities are optimized as log10 association constants for numerical stability. Solution objects report dissociation constants and derived thermodynamic quantities in the configured display units.
 
-# Multiple Experiments and Global Fitting
+### Injection concentration bookkeeping
 
-Global fitting combines several experiment models and applies constraints before calculating their combined residuals.
+Each model evaluates injection states using the experiment’s cell volume, syringe concentration, cell concentration, injection volume, and the actual concentration state stored on the injection. For a normal segment, the pre-injection state is the previous injection’s post-state; for a tandem segment, it is the stored segment-initial state.
 
-```C#
-    public class GlobalModel
-    {
-        public List<Model> Models { get; private set; }
-        public GlobalModelParameters Parameters { get; set; }
+The source applies the common MicroCal-style dilution progression to normal injections. Tandem experiments replace the initial state at each segment boundary with the concentration state calculated by the merger.
 
-        public double[] LossFunctionResiduals(double[] parameterArray, bool errorWeighted)
-        {
-            Parameters.UpdateFromArray(parameterArray);
+### Differential heat calculation
 
-            var residuals = new List<double>();
+Models calculate a heat-content function `Q(cellConcentration, titrantConcentration)` and convert the change in heat content into an injection heat. The shared implementation applies the injection-volume correction:
 
-            foreach (var model in Models)
-            {
-                var parameters = Parameters.GetParametersForModel(this, model);
+```text
+Qi    = heatContent(actualCellConcentration,
+                   actualTitrantConcentration)
+Qprev = heatContent(preInjectionCellConcentration,
+                    preInjectionTitrantConcentration)
 
-                residuals.AddRange(
-                    model.LossFunctionResiduals(
-                        parameters.GetFittedParameterArray(),
-                        errorWeighted));
-            }
-
-            return residuals.ToArray();
-        }
-    }
+dQ = Qi + (injectionVolume / cellVolume) * (Qi + Qprev) / 2 - Qprev
 ```
 
-## Shared Parameters
+The model-specific equilibrium equations determine `heatContent`; the shared concentration and volume bookkeeping is used by the models that derive from the common model implementation.
 
-Parameters constrained to be the same for all experiments are copied from the global parameter set into each individual model.
+### Model-specific equilibrium calculations
 
-```C#
-    if (GetConstraintForParameter(parameter.Key) == VariableConstraint.SameForAll)
-    {
-        parameter.SetGlobal(GlobalTable[parameter.Key].Value);
-    }
-```
+#### One set of sites
 
-## Temperature-Dependent Enthalpy
+The one-set-of-sites model uses association constant `K = 10^logK`, stoichiometry `N`, binding enthalpy `H`, and an offset. In ordinary mode, `N` scales the cell-side binding-site concentration. In syringe-correction mode, the configured fixed site count scales the cell side and the fitted `N` parameter is applied to the titrant side.
 
-For enthalpy constrained by a fitted heat-capacity change:
+For the ordinary binding equation, let `ncell` be the site concentration, `ntit` the titrant concentration, `X = ntit / ncell`, and `C = 1 / (K * ncell)`. The heat content uses:
 
-```C#
-    DeltaH(T) = DeltaH(referenceTemperature) + (T - referenceTemperature) * DeltaCp;
+```text
+boundTerm = 1 + X + C - sqrt((1 + X + C)^2 - 4X)
+Q = cellVolume * ncell * H * boundTerm / 2
 ```
 
-The implementation assigns the corresponding enthalpy to each individual experiment model:
+The differential heat is calculated from this heat content before the optional offset term is added.
 
-```C#
-    if (GetConstraintForParameter(ParameterType.Enthalpy1) ==
-        VariableConstraint.TemperatureDependent)
-    {
-        var dT = model.ExperimentTemperature - ReferenceTemperature;
+#### Two sets of sites
 
-        var enthalpy =
-            GlobalTable[ParameterType.Enthalpy1].Value +
-            dT * GlobalTable[ParameterType.HeatCapacity1].Value;
+The two-sets-of-sites model calculates `K1`, `K2`, `Kd1`, `Kd2`, site stoichiometries `N1`, `N2`, and fitted enthalpies `H1`, `H2`. It forms the cubic mass-balance coefficients:
 
-        model.Parameters[ParameterType.Enthalpy1].SetGlobal(enthalpy);
-    }
+```text
+p = Kd1 + Kd2 + (N1 + N2) * cellConcentration - titrant
+q = (Kd2 * N1 + Kd1 * N2) * cellConcentration
+    - (Kd1 + Kd2) * titrant + Kd1 * Kd2
+r = -titrant * Kd1 * Kd2
 ```
-
-## Temperature-Dependent Affinity
-
-For an affinity constrained by Gibbs free energy:
-
-```C#
-    K(T) = Math.Exp(-DeltaG / (Energy.R * T));
 
-    logK(T) = Math.Log10(K(T));
-```
+The physically bounded free-titrant root of `x^3 + p x^2 + q x + r = 0` is found with the implementation’s bounded bisection path, then the fractional occupancies are:
 
-```C#
-    if (GetConstraintForParameter(ParameterType.Affinity1) ==
-        VariableConstraint.TemperatureDependent)
-    {
-        var K = Math.Exp(
-                    -GlobalTable[ParameterType.Gibbs1].Value /
-                    (Energy.R * model.ExperimentTemperature));
-
-        model.Parameters[ParameterType.Affinity1]
-            .SetGlobal(Math.Log10(K));
-    }
+```text
+theta1 = K1 * x / (1 + K1 * x)
+theta2 = K2 * x / (1 + K2 * x)
+Q = cellVolume * cellConcentration *
+    (N1 * theta1 * H1 + N2 * theta2 * H2)
 ```
-
-# Parameter Uncertainty Estimation
-
-Best-fit parameter values are taken from the optimal solution. Uncertainty is obtained by repeatedly refitting altered forms of the data.
-
-## Residual Resampling
-
-For residual-based uncertainty estimation, synthetic injection heats are generated from the fitted curve and reassigned measured residuals.
-
-```C#
-    List<InjectionData> GetBootstrappedResiduals(ExperimentData clone)
-    {
-        var residuals = new List<(double Value, double SD)>();
-
-        foreach (var injection in Injections.Where(inj => inj.Include))
-        {
-            var fitted = Model.EvaluateEnthalpy(injection.ID, withoffset: true);
 
-            residuals.Add((
-                injection.Enthalpy - fitted,
-                injection.SD));
-        }
+Syringe-correction mode uses the configured fixed stoichiometries and applies the fitted syringe factor to the titrant concentration. The model can also lock or share duplicate parameters through its model options.
 
-        residuals.Shuffle();
+#### Competitive binding
 
-        var syntheticData = new List<InjectionData>();
-        var residualIndex = 0;
+The competitive model describes titrated ligand A competing with a pre-bound ligand B. The model options supply B’s concentration, affinity, and enthalpy. The current implementation computes dimensionless titrant/site ratios and solves the competitive mass-balance cubic for the physical free-protein fraction. The heat content is:
 
-        foreach (var injection in Injections)
-        {
-            var fitted = Model.EvaluateEnthalpy(injection.ID, withoffset: true);
-
-            var residual = injection.Include
-                ? residuals[residualIndex++]
-                : (0.0, 0.0);
-
-            var fittedArea = fitted * injection.InjectionMass;
-
-            var residualArea = residual.Value * injection.InjectionMass;
-
-            var residualSdArea = residual.SD * injection.InjectionMass;
-
-            var syntheticInjection = injection.Copy();
-
-            syntheticInjection.SetPeakArea(
-                new FloatWithError(
-                    fittedArea + residualArea,
-                    residualSdArea));
-
-            syntheticData.Add(syntheticInjection);
-        }
-
-        return syntheticData;
-    }
+```text
+Q = cellVolume * siteConcentration *
+    (H_A * fractionBoundToA + H_B * fractionBoundToB)
 ```
-
-The synthetic model is fitted repeatedly and successful fitted parameter sets are collected.
 
-```C#
-    protected override void BoostrapResiduals()
-    {
-        var solutions = new List<SolutionInterface>();
+The common differential-heat and offset calculations are then applied. Syringe-correction mode uses fixed site stoichiometry and applies the fitted correction factor to titrated ligand A.
 
-        for (int i = 0; i < BootstrapIterations; i++)
-        {
-            var syntheticModel = Model.GenerateSyntheticModel();
+#### Dissociation
 
-            var solver = new Solver { Model = syntheticModel };
+The dissociation model represents self-association by dilution:
 
-            solver.Solve();
-
-            if (solver.Model.Solution.IsValid)
-                solutions.Add(solver.Model.Solution);
-        }
-
-        Solution.SetBootstrapSolutions(solutions);
-    }
+```text
+2 M <-> D
+Ka = [D] / [M]^2
+C  = [M] + 2[D]
 ```
-
-## Leave-One-Out Refitting
-
-For a single experiment, leave-one-out uncertainty estimation fits the model repeatedly while discarding one included injection at a time.
 
-```C#
-    protected override void LeaveOneOut()
-    {
-        var solutions = new List<SolutionInterface>();
+For total concentration `C`, the positive monomer root is:
 
-        foreach (var injection in Model.Data.Injections.Where(inj => inj.Include))
-        {
-            Model.ModelCloneOptions.DiscardedDataPoint = injection.ID;
-
-            var reducedModel = Model.GenerateSyntheticModel();
-
-            var solver = new Solver { Model = reducedModel };
-
-            solver.Solve();
-
-            if (solver.Model.Solution.IsValid)
-                solutions.Add(solver.Model.Solution);
-        }
-
-        Solution.SetBootstrapSolutions(solutions);
-    }
+```text
+[M] = (-1 + sqrt(1 + 8 * Ka * C)) / (4 * Ka)
+[D] = Ka * [M]^2
 ```
-
-For global fitting, one complete experiment is omitted in each refit.
 
-```C#
-    protected override void LeaveOneOut()
-    {
-        var solutions = new List<GlobalSolution>();
+The injection heat is the fitted association enthalpy multiplied by the change in total dimer amount between the pre- and post-injection states, including dimer carried in by the syringe and displaced cell solution. The displayed affinity is converted to the corresponding dissociation constant.
 
-        for (int i = 0; i < Model.Models.Count; i++)
-        {
-            var reducedModel = Model.LeaveOneOut(i);
+### Thermodynamic quantities
 
-            var solver = new GlobalSolver { Model = reducedModel };
+The model solution reports fitted parameters such as stoichiometry, enthalpy, and affinity/dissociation constants, together with derived quantities such as Gibbs energy and entropy contributions. The affinity representation and display unit follow the application settings. Temperature-dependent solutions can expose standard enthalpy and heat-capacity terms.
 
-            solver.Solve();
+For an association constant `K`, the common derived quantities are:
 
-            if (solver.Solution.IsValid)
-                solutions.Add(solver.Solution);
-        }
-
-        Solution.SetBootstrapSolutions(solutions);
-    }
+```text
+Kd      = 1 / K
+DeltaG  = -R * T * ln(K)
+TDeltaS = DeltaG - DeltaH
 ```
-
-## Standard Deviation and Confidence Interval
-
-When a parameter distribution is generated from repeated refits, the best-fit value is retained as the reported central value. The uncertainty is calculated from the fitted-parameter distribution.
 
-```C#
-    public FloatWithError(IEnumerable<double> distribution, double bestFitValue)
-    {
-        Value = bestFitValue;
+#### Syringe concentration uncertainty model
 
-        SD = Math.Sqrt(
-            distribution.Sum(value => Math.Pow(value - Value, 2)) /
-            (distribution.Count() - 1));
-
-        DistributionConfidence95 = GetConfidenceInterval(distribution.ToList());
-    }
-```
-
-The 95% confidence interval is obtained from the empirical 2.5% and 97.5% percentiles of the refitted values.
-
-```C#
-    static double[] GetConfidenceInterval(List<double> distribution)
-    {
-        distribution.Sort();
-
-        var lowerIndex = (int)Math.Ceiling(0.025 * distribution.Count) - 1;
-        var upperIndex =  (int)Math.Floor(0.975 * distribution.Count);
-
-        return new[]
-        {
-            distribution[lowerIndex],
-            distribution[upperIndex]
-        };
-    }
-```
+The solver infrastructure includes a one-set-of-sites variant that treats syringe concentration uncertainty explicitly. This is separate from the ordinary one-set-of-sites model and is not currently exposed in the model-selection list. Concentration uncertainty can also be included as a perturbation during bootstrap or other resampling through model-clone options.
 
-# Advanced Analysis
+### Objective function and weighting
 
-Advanced analyses operate on fitted results from compatible sets of experiments.
+The solver minimizes residuals between observed injection enthalpies and model-predicted enthalpies. When **Weight by injection error** is selected, injection uncertainty contributes to the residual weighting so that measurements with larger estimated uncertainty have less influence.
 
-## Structuring: Spolar-Record Method
+The solver can use Nelder-Mead or Levenberg-Marquardt optimization, subject to the selected parameter-limit policy. A solution records the model, fitted parameters, loss, convergence information, constraints, weighting state, and uncertainty method.
 
-The structuring analysis uses the fitted temperature dependence of binding enthalpy and entropy.
+## Multiple Experiments and Global Fitting
 
-```C#
-    public class FTSRMethod : AdvancedAnalysis
-    {
-        static FloatWithError ApCoeff = new(-0.5908845, 0.12);
-        static FloatWithError AnpCoeff = new(1.3721067, 0.06);
+Multiple-experiment analysis constructs a global model containing the included experiments. Each member has its own experiment-specific data and solution, while selected parameters can be shared, fixed, or left free through global constraints.
 
-        static FloatWithError RatioID = new(0.919743, 0.030589);
-        static FloatWithError RatioGlob = new(0.59, 0);
+Global model clones preserve the model options and experiment inputs needed for each repeated fit. Temperature-dependent relationships are represented in the global parameter state when the selected model exposes them.
 
-        static FloatWithError GlobalZeroEntropy = new(386, 2.2);
-        static FloatWithError PerResidueEntropyLoss = new(-23.96662, 0);
-        static FloatWithError RototranslationalEntropy = new(-110, 12);
+An `AnalysisResult` captures a validity snapshot of the fit inputs. The snapshot includes data identity, concentrations and uncertainties, processing state, attributes, buffer subtraction, model options, and related fit inputs. Later changes can therefore mark a result as invalid for the current data without deleting the historical result.
 
-        LinearFitWithError EnthalpyDependence;
-        LinearFitWithError EntropyDependence;
-    }
-```
+### Temperature-dependent fitting
 
-The heat-capacity change is obtained from the slope of the temperature dependence of enthalpy. The isoentropic temperature is obtained from the x-axis intercept of the fitted entropy dependence.
+When enabled, the global solution can represent temperature-dependent enthalpy and related thermodynamic terms. The result view exposes temperature analysis only when the contributing experiments span more than the configured minimum temperature range.
 
-```C#
-    FloatWithError HeatCapacityChange => EnthalpyDependence.Slope;
+## Parameter Uncertainty Estimation
 
-    FloatWithError IsoentropicTemperature => EntropyDependence.GetXAxisIntersect();
-```
+Uncertainty estimation repeats model fitting on synthetic or reduced data. The best-fit value remains the original solution value; the repeated fits provide the reported spread and interval information.
 
-The folded-state assumption defines the polar-to-nonpolar surface ratio used in the calculation.
-
-```C#
-    double GetRatio(double foldedFraction)
-    {
-        return RatioID * (1 - foldedFraction) +
-               RatioGlob * foldedFraction;
-    }
-```
+### Residual bootstrapping
 
-The hydration and conformational entropy terms are then calculated as:
-
-```C#
-    SROutput Evaluate()
-    {
-        var temperature = EvaluationTemperatureKelvin();
-
-        var cp = HeatCapacityChange.Sample();
-        var ap = ApCoeff.Sample();
-        var anp = AnpCoeff.Sample();
-        var ratio = SelectedRatio.Sample();
-        var zeroEntropyTemperature = GlobalZeroEntropy.Sample();
-
-        var coefficient =
-            anp / (anp + ratio * ap);
-
-        var hydrationEntropy =
-            cp * coefficient *
-            Math.Log(temperature / zeroEntropyTemperature);
-
-        var observedEntropy =
-            EntropyDependence.Evaluate(temperature - 273.15).Sample();
-
-        var conformationalEntropy =
-            observedEntropy -
-            hydrationEntropy -
-            RototranslationalEntropy.Sample();
-
-        var residueCount =
-            conformationalEntropy /
-            PerResidueEntropyLoss.Value;
-
-        return new SROutput(
-            hydrationEntropy,
-            conformationalEntropy,
-            residueCount);
-    }
-```
+For each included injection, the implementation calculates the fitted enthalpy and residual. It shuffles the residual/error pairs and adds a sampled residual back to the fitted heat to build a synthetic injection set. The synthetic data retain the injection concentration state and inclusion information, then are refit using a cloned model.
 
-Uncertainty is obtained by repeated sampling of the fitted thermodynamic dependencies and empirical parameters.
-
-```C#
-    protected override void Calculate()
-    {
-        var hydrationValues = new List<double>();
-        var conformationalValues = new List<double>();
-        var residueCounts = new List<double>();
-
-        for (int i = 0; i < CalculationIterations; i++)
-        {
-            var result = Evaluate();
-
-            hydrationValues.Add(result.HydrationEntropy);
-            conformationalValues.Add(result.ConformationalEntropy);
-            residueCounts.Add(result.ResidueCount);
-        }
-
-        Result = new SROutput(
-            new FloatWithError(hydrationValues),
-            new FloatWithError(conformationalValues),
-            new FloatWithError(residueCounts));
-    }
-```
+If concentration uncertainty is included, cell and syringe concentration factors are perturbed independently using the entered fractional uncertainties. Actual cell and titrant concentrations on the clone are scaled consistently with those factors.
 
-## Ionic Strength Dependence
-
-Ionic strength is taken directly from experiment metadata when explicitly provided. Otherwise, contributions from salts and optionally buffer ionization are calculated.
-
-```C#
-    public static double GetIonicStrength(ExperimentData data)
-    {
-        if (data.HasAttribute(AttributeKey.IonicStrength))
-            return data.GetAttribute(AttributeKey.IonicStrength).Value;
-
-        var ionicStrength = 0.0;
-
-        foreach (var salt in data.GetAttributes(AttributeKey.Salt))
-        {
-            ionicStrength +=
-                salt.Concentration *
-                salt.Type.GetProperties().IonicStrength;
-        }
-
-        if (AppSettings.IncludeBufferInIonicStrengthCalc)
-        {
-            foreach (var buffer in data.GetAttributes(AttributeKey.Buffer))
-            {
-                ionicStrength +=
-                    buffer.Type.GetProperties().GetBufferIonicStrength(
-                        buffer.pH,
-                        buffer.Concentration,
-                        data.MeasuredTemperature);
-            }
-        }
-
-        return ionicStrength;
-    }
-```
+### Leave-one-out refitting
 
-For a buffer, acid and base populations are calculated from pH and the corrected pKa.
+For a single experiment, leave-one-out refitting excludes one included injection at a time and refits the remaining injections. For a global analysis, it excludes one complete experiment at a time. Excluded original injections remain excluded in the clone.
 
-```C#
-    double GetBufferIonicStrength(double pH, double concentration, double temperature)
-    {
-        var pKa = TemperatureCorrectedPka(temperature);
+### Reported uncertainty
 
-        pKa = CorrectPkaForIonicStrengthIteratively(
-            pKa,
-            pH,
-            concentration,
-            temperature);
+`FloatWithError` stores a central value, standard deviation, and optional asymmetric lower and upper 95% bounds. For a fitted parameter distribution, the central value is the original best-fit value. The standard deviation is calculated around that best-fit value, while the interval is derived from the empirical distribution. Derived quantities are evaluated across the resampled parameter values rather than calculated only from the central values.
 
-        var ratio = Math.Pow(10, pH - pKa);
-        var acid = concentration / (1 + ratio);
-        var conjugateBase = concentration - acid;
+The UI can show standard deviation, 95% confidence interval, or both. The Analysis Result Exporter has its own uncertainty-format selection; formatting does not alter the stored fit or resampling result.
 
-        var chargedSpecies =
-            conjugateBase * Math.Pow(baseCharge, 2) +
-            acid * Math.Pow(acidCharge, 2);
+## Advanced Analysis
 
-        var counterIons =
-            conjugateBase * Math.Abs(baseCharge) +
-            acid * Math.Abs(acidCharge);
+Advanced analyses operate on compatible one-set-of-sites `AnalysisResult` objects. The result setup determines whether each view is available:
 
-        return 0.5 * (chargedSpecies + counterIons);
-    }
-```
+* Temperature dependence requires a sufficient temperature span.
+* Salt/electrostatics dependence requires sufficient ionic-strength variation and salt metadata on every contributing experiment.
+* Protonation analysis requires buffer metadata on every contributing experiment and at least two buffer identities.
 
-The salt-dependence fit relates dissociation constant to the square root of ionic strength.
-
-```C#
-    public class IonicStrengthDependence
-    {
-        public double Kd0 { get; private set; }
-        public double SaltSensitivity { get; private set; }
-
-        public static IonicStrengthDependence FitIonicStrengthDependence(
-            double[] ionicStrength,
-            double[] kd)
-        {
-            var x = ionicStrength
-                .Select(value => Math.Sqrt(value))
-                .ToArray();
-
-            var y = kd
-                .Select(value => Math.Log(value))
-                .ToArray();
-
-            var fit = MathNet.Numerics.Fit.Polynomial(x, y, 1);
-
-            var lnKd0 = fit[0];
-            var sensitivity = fit[1];
-
-            return new IonicStrengthDependence(
-                Math.Exp(lnKd0),
-                sensitivity);
-        }
-
-        public double Evaluate(double ionicStrength)
-        {
-            var lnKd =
-                Math.Log(Kd0) +
-                SaltSensitivity * Math.Sqrt(ionicStrength);
-
-            return Math.Exp(lnKd);
-        }
-    }
-```
+Each advanced analysis uses the fitted member solutions and resamples their uncertain values when estimating output uncertainty.
 
-Uncertainty is estimated by repeatedly sampling the fitted dissociation constants and repeating the regression.
-
-```C#
-    void CalculateIonicStrengthDependence()
-    {
-        var data = Solution.Solutions
-            .Select(solution => (
-                BufferAttribute.GetIonicStrength(solution.Data),
-                solution.ReportParameters[ParameterType.Affinity1]))
-            .ToList();
-
-        var pointEstimate =
-            IonicStrengthDependence.FitIonicStrengthDependence(
-                data.Select(dp => dp.Item1).ToArray(),
-                data.Select(dp => dp.Item2.Value).ToArray());
-
-        var results = new List<IonicStrengthDependence>();
-
-        for (int i = 0; i < CalculationIterations; i++)
-        {
-            results.Add(
-                IonicStrengthDependence.FitIonicStrengthDependence(
-                    data.Select(dp => dp.Item1).ToArray(),
-                    data.Select(dp => dp.Item2.Sample()).ToArray()));
-        }
-
-        Kd0 = new FloatWithError(
-            results.Select(result => result.Kd0),
-            pointEstimate.Kd0);
-
-        SaltSensitivity = new FloatWithError(
-            results.Select(result => result.SaltSensitivity),
-            pointEstimate.SaltSensitivity);
-    }
-```
+### Structuring: Spolar-Record method
 
-## Counter-Ion Release
+The structuring analysis uses fitted temperature dependence of enthalpy and entropy. It derives heat-capacity change from the enthalpy slope and selects an evaluation temperature according to the configured isoentropic, mean-temperature, or reference-temperature mode.
 
-Counter-ion release analysis relates fitted dissociation constants to ion activity.
+The folded-state mode selects the polar/non-polar surface ratio used by the method. The calculation samples fitted dependencies and empirical method coefficients to estimate hydration entropy, conformational entropy, and the residue-count-like `R` output.
 
-```C#
-    void CalculateIonTransfer()
-    {
-        var points = Solution.Solutions
-            .Select(solution => (
-                x: Math.Log(SaltAttribute.GetIonActivity(solution.Data)),
-                y: FWEMath.Log(solution.ReportParameters[ParameterType.Affinity1])))
-            .ToList();
+### Ionic strength and salt dependence
 
-        var pointEstimate =
-            MathNet.Numerics.Fit.Line(
-                points.Select(point => point.x).ToArray(),
-                points.Select(point => point.y.Value).ToArray());
+Ionic strength is taken from an explicit experiment attribute when present. Otherwise the application calculates contributions from salt attributes and, when the preference is enabled, buffer ionization contributions. Buffer pKa and charged-species populations are temperature-aware.
 
-        var slopes = new List<double>();
+The electrostatics analysis fits affinity/dissociation-constant values against ionic strength. The current numerical implementation fits a linear relationship in `sqrt(ionicStrength)` for the available point estimate; the result type can also carry a curvature term for compatible persisted results. Uncertain member affinities are sampled and the dependence is refit repeatedly.
 
-        for (int i = 0; i < CalculationIterations; i++)
-        {
-            var fit = MathNet.Numerics.Fit.Line(
-                points.Select(point => point.x).ToArray(),
-                points.Select(point => point.y.Sample()).ToArray());
+The result view exposes three salt display/fit modes:
 
-            slopes.Add(fit.B);
-        }
+* Affinity vs Salt.
+* Debye-Hückel.
+* Counter Ion Release.
 
-        CounterIonRelease = new FloatWithError(slopes, pointEstimate.B);
-    }
-```
+Counter-ion release uses positive ion activity values and fits `log(affinity)` against `log(ion activity)`. At least three usable points are required for the linear release fit.
 
-## Protonation Enthalpy
-
-Protonation analysis compares binding enthalpies measured in buffers with different protonation enthalpies.
-
-```C#
-    public class ProtonationAnalysis : AdvancedAnalysis
-    {
-        public Energy BindingEnthalpy { get; private set; }
-        public FloatWithError ProtonationChange { get; private set; }
-
-        FitResult Analyze(bool sample = false)
-        {
-            var x = Data.Solution.Solutions
-                .Select(solution =>
-                    BufferAttribute.GetProtonationEnthalpy(solution.Data).Value)
-                .ToArray();
-
-            var y = Data.Solution.Solutions
-                .Select(solution => sample
-                    ? solution.TotalEnthalpy.Sample()
-                    : solution.TotalEnthalpy.Value)
-                .ToArray();
-
-            var fit = MathNet.Numerics.Fit.Curve(
-                x,
-                y,
-                (bindingEnthalpy, protonationChange, bufferEnthalpy) =>
-                    bindingEnthalpy +
-                    protonationChange * bufferEnthalpy,
-                y.Average(),
-                0);
-
-            return new FitResult(fit.P0, fit.P1);
-        }
-    }
-```
+### Protonation enthalpy
 
-Thus, the fitted model is:
+For each contributing experiment, the application obtains the buffer protonation enthalpy at the experiment temperature and pairs it with the fitted total binding enthalpy. It fits:
 
-```C#
-    observedBindingEnthalpy =
-        intrinsicBindingEnthalpy +
-        protonationChange * bufferProtonationEnthalpy;
+```text
+observedBindingEnthalpy = intrinsicBindingEnthalpy
+                         + protonationChange * bufferProtonationEnthalpy
 ```
 
-Repeated sampling of fitted binding enthalpies provides uncertainty estimates.
+Repeated samples of fitted binding enthalpies provide uncertainty for the intrinsic binding enthalpy and protonation-change slope.
 
-```C#
-    protected override void Calculate()
-    {
-        var pointEstimate = Analyze();
+## Tandem Experiment Merging
 
-        var results = new List<FitResult>();
+Tandem experiments contain consecutive titration segments performed on the same cell contents after syringe reloads. The merger appends the recorded data and injection sequence in time order and records the first-injection index and starting active concentrations for every segment.
 
-        for (int i = 0; i < CalculationIterations; i++)
-            results.Add(Analyze(sample: true));
+### Standard concatenation
 
-        BindingEnthalpy =
-            new Energy(new FloatWithError(
-                results.Select(result => result.BindingEnthalpy),
-                pointEstimate.BindingEnthalpy));
+Standard concatenation preserves the segment sequence and continues the ordinary concentration progression without applying a dead-volume back-mixing correction.
 
-        ProtonationChange =
-            new FloatWithError(
-                results.Select(result => result.ProtonationChange),
-                pointEstimate.ProtonationChange);
-    }
-```
+### Back-mixing bookkeeping
 
-# Tandem Experiment Merging
+Back-mixing tracks active-cell and dead/overflow compartments. Let `Vcell` be the cell volume, `Vdead` the current dead volume, `nM` the macromolecule amount, and `nL` the titrant amount. For an injection of volume `v`, the implementation first mixes the injected titrant with the active cell, then displaces the fraction `v / (Vcell + v)` into the dead compartment:
 
-Tandem experiments contain consecutive titration segments performed on the same cell contents after syringe reloads. Merging combines the segments and recalculates concentration progression across segment boundaries.
+```text
+fractionRemaining = Vcell / (Vcell + v)
+fractionDisplaced  = v / (Vcell + v)
 
-```C#
-    public class BackMixingSettings
-    {
-        public bool DidRemoveOverflow { get; set; }
-        public double DeadVolume { get; set; }
-        public double MixingFraction { get; set; }
-    }
+activeAfter = mixedBefore * fractionRemaining
+deadAfter   = deadBefore + mixedBefore * fractionDisplaced
 ```
-
-## Concatenating Segments
 
-The recorded traces and injections are appended in time order, while preserving segment boundaries.
+Each injection receives the resulting active-cell and active-titrant concentrations and their ratio.
 
-```C#
-    static (ExperimentData merged, List<TandemInjectionSegment> segments)
-        ConcatCore(List<ExperimentData> experiments)
-    {
-        var merged = NewExperimentFrom(experiments.First());
+Between segments, optional overflow removal removes an equivalent fraction of material from the dead compartment. A selected mixing fraction then transfers part of the remaining dead volume into the active cell and updates both compartments. The settings are:
 
-        var dataPoints = new List<DataPoint>();
-        var injections = new List<InjectionData>();
-        var segments = new List<TandemInjectionSegment>();
+* Whether displaced solution was removed.
+* The relevant dead volume.
+* The fraction of remaining dead solution that mixes back into the cell.
 
-        var nextStartTime = 0.0f;
-        var injectionID = 0;
+The calculated segment-start concentrations are stored on the merged experiment and are used by subsequent model evaluation and fitting.
 
-        foreach (var experiment in experiments)
-        {
-            var shift = nextStartTime - experiment.DataPoints.First().Time;
+## Native FTXTC Persistence
 
-            foreach (var point in experiment.BaseLineCorrectedDataPoints)
-                dataPoints.Add(point.Shifted(shift));
+`.ftxtc` is the current native project format. It is a ZIP package containing a manifest, normalized JSON metadata, typed FTXB binary matrices, and checksums. The format is versioned independently of the legacy `.ftitc` text format.
 
-            var segmentStart = injections.Count;
+The manifest declares the format, schema version, writer version, root document, media types, uncompressed lengths, and SHA-256 hashes. Before restoring a document, the reader validates safe unique paths, package limits, declarations, lengths, hashes, the root schema, and object references.
 
-            foreach (var injection in experiment.Injections)
-            {
-                injections.Add(
-                    injection.CopyWithNewID(merged, injectionID, shift));
+The project graph stores experiments, normalized solutions, and results once and references them by stable identifiers. Experiment metadata includes source format, concentrations and uncertainties, instruments, typed attributes, injections, tandem segments, processor settings, raw thermogram data, saved baseline, raw peak areas, and optional attached solutions. Corrected thermogram points and current buffer-subtracted peak areas are reconstructed after all references are available; loading does not rerun interpolation or peak integration.
 
-                injectionID++;
-            }
+Solutions store stable model identifiers, model options, constraints, fitted parameters, locks, convergence, reported uncertainty values, and error-estimation state. Bootstrap data are stored as explicit replicate indices plus typed matrices for parameters, locks, injection state, and inclusion flags. Evaluated curves and confidence arrays are regenerated from the versioned model and saved bootstrap state.
 
-            segments.Add(
-                new TandemInjectionSegment(
-                    segmentStart,
-                    injections.Count - segmentStart));
+Results store global-solution identity, member-solution references, model and constraints, global parameters, convergence, a historical fit-input validity snapshot, and completed advanced-analysis outputs. A missing optional advanced-analysis subtype means that analysis has not completed.
 
-            nextStartTime =
-                experiment.DataPoints.Last().Time + shift + 1;
-        }
-
-        merged.DataPoints = dataPoints;
-        merged.Injections = injections;
-
-        return (merged, segments);
-    }
-```
-
-## Injection Concentration Bookkeeping
-
-The active cell and the dead or overflow compartment are represented by their volumes and by the amount of macromolecule and titrant in each compartment.
-
-```C#
-    static void ProcessInjectionsWithBackMixing(
-        ExperimentData experiment,
-        IList<TandemInjectionSegment> segments,
-        BackMixingSettings settings)
-    {
-        var Vcell = experiment.CellVolume;
-        var Vdead = settings.DeadVolume;
-
-        var Cs = experiment.SyringeConcentration.Value;
-        var M0 = experiment.CellConcentration.Value;
-
-        var nM_active = M0 * Vcell;
-        var nL_active = 0.0;
-
-        var nM_dead = M0 * Vdead;
-        var nL_dead = 0.0;
-
-        foreach (var segment in segments)
-        {
-            experiment.AddSegment(
-                new TandemExperimentSegment(
-                    segment.InjectionNumStart,
-                    nM_active / Vcell,
-                    nL_active / Vcell));
-
-            var injectedVolume = 0.0;
-
-            foreach (var injection in segment.Injections(experiment))
-            {
-                var v = injection.Volume;
-
-                injectedVolume += v;
-
-                var nM_mixed = nM_active;
-                var nL_mixed = nL_active + Cs * v;
-
-                var fractionRemaining = Vcell / (Vcell + v);
-                var fractionDisplaced = v / (Vcell + v);
-
-                nM_active = nM_mixed * fractionRemaining;
-                nL_active =  nL_mixed * fractionRemaining;
-
-                nM_dead += nM_mixed * fractionDisplaced;
-                nL_dead += nL_mixed * fractionDisplaced;
-
-                Vdead += v;
-
-                injection.ActualCellConcentration = nM_active / Vcell;
-                injection.ActualTitrantConcentration = nL_active / Vcell;
-
-                injection.Ratio =
-                    injection.ActualTitrantConcentration /
-                    injection.ActualCellConcentration;
-            }
-
-            if (settings.DidRemoveOverflow)
-            {
-                ApplyOverflowRemoval(
-                    ref Vdead,
-                    ref nM_dead,
-                    ref nL_dead,
-                    injectedVolume);
-            }
-
-            ApplyBackMixing(
-                Vcell,
-                settings.MixingFraction,
-                ref nM_active,
-                ref nL_active,
-                Vdead,
-                ref nM_dead,
-                ref nL_dead);
-        }
-    }
-```
-
-## Removal of Displaced Solution
-
-If displaced solution is removed between syringe loads, an equivalent fraction of macromolecule and titrant is removed from the dead-volume compartment.
-
-```C#
-    static void ApplyOverflowRemoval(
-        ref double Vdead,
-        ref double nM_dead,
-        ref double nL_dead,
-        double removeVolume)
-    {
-        var volume = Math.Min(removeVolume, Vdead);
-
-        var fraction = volume / Vdead;
-
-        nM_dead *= 1.0 - fraction;
-        nL_dead *= 1.0 - fraction;
-
-        Vdead -= volume;
-    }
-```
-
-## Back-Mixing Between Segments
-
-A selected fraction of the remaining dead volume is mixed with the active cell between tandem segments.
-
-```C#
-    static void ApplyBackMixing(
-        double Vcell,
-        double mixingFraction,
-        ref double nM_active,
-        ref double nL_active,
-        double Vdead,
-        ref double nM_dead,
-        ref double nL_dead)
-    {
-        var Vmix = mixingFraction * Vdead;
-
-        var CM_dead = nM_dead / Vdead;
-        var CL_dead = nL_dead / Vdead;
-
-        var CM_new = (nM_active + CM_dead * Vmix) / (Vcell + Vmix);
-        var CL_new = (nL_active + CL_dead * Vmix) / (Vcell + Vmix);
-
-        nM_active = CM_new * Vcell;
-        nL_active = CL_new * Vcell;
-
-        nM_dead = CM_dead * (Vdead - Vmix) + CM_new * Vmix;
-        nL_dead = CL_dead * (Vdead - Vmix) + CL_new * Vmix;
-    }
-```
+Normal reads restore the saved state without rerunning calculations. Root-level corruption is fatal. Recovery mode may omit damaged optional components, returns a detached dirty document, and requires **Save As…** to write a new valid project.
 
-The calculated cell and titrant concentrations at the beginning of each segment are stored with the merged experiment and are used in subsequent fitting.
+See the repository’s [FTXTC format specification](https://github.com/FrederikTheisen/FT-ITC-Analysis/blob/master/FTXTC_FORMAT.md) for package-layout, schema, JSON, and FTXB details.

@@ -1,29 +1,37 @@
-## Welcome to the FT-ITC-Analysis wiki!
+# Welcome to the FT-ITC Analysis wiki
 
-FT-ITC Analysis is a macOS desktop application for processing, analysing, and presenting isothermal titration calorimetry (ITC) data. It is a standalone graphical application that can be installed and launched like any other macOS program. All core workflows are available through the interface, no programming or scripting is required.
+FT-ITC Analysis is a desktop application for processing, analysing, and presenting isothermal titration calorimetry (ITC) data. The current cross-platform application targets Windows, Linux, and macOS; the repository also retains the existing macOS distribution workflow. Core processing and analysis are performed locally on the computer.
 
-### What you can do with it
+## What you can do with it
 
-* **Work on your own computer:** process and analyse ITC data away from the instrument workstation, whether in the office, at home, or while travelling.
-* **Import data from multiple sources:** raw data from MicroCal-style instruments (`.itc`), exports from TA Instruments (`.TA`), PEAQ-ITC save files (`.apj`), and integrated heats from Origin (`.dat`).
-* **Process thermograms:** define baselines and integration regions using automated tools, with manual adjustment where needed.
-* **Fit models:** perform single-experiment fitting or global analysis across multiple experiments, including optional temperature-dependent constraints such as van ’t Hoff relationships and ΔCp where applicable.
-* **Export figures:** generate publication-ready plots in the classical calorimetric style, with optional residual plots for diagnostics.
-* **Review and export analysis results:** inspect fitted parameters, uncertainties and derived thermodynamic quantities, and export configurable result tables for reporting or further analysis.
+* **Open common ITC data sources:** MicroCal and VP-ITC raw files (`.itc`, `.vpitc`), TA Instruments/NanoAnalyze exports (`.ta`), PEAQ-ITC project exports (`.apj`), and integrated-heat files (`.dat`, `.aff`, `.dh`).
+* **Process thermograms:** choose spline, polynomial, or segmented baseline correction, then adjust integration regions globally or per injection.
+* **Fit binding models:** use one-set-of-sites, two-sets-of-sites, competitive-binding, or dissociation models for single- or multi-experiment analyses.
+* **Estimate uncertainty:** use residual bootstrapping or leave-one-out refitting, optionally including concentration uncertainty and fit weighting by injection error.
+* **Inspect derived analyses:** compatible one-set-of-sites results can expose temperature, salt/ionic-strength, counter-ion, protonation, and structuring analyses when the required experiments and metadata are available.
+* **Create figures and tables:** export integrated heats, processed data, fitted results, final figures, and multi-panel supporting figures.
 
-### Additional tools
+## Project files
 
-* **Experiment designer** for simulating titration designs, testing injection schemes and exploring tandem experiments before collecting data.
-* **Tandem experiment merger** supporting continuous titrations across syringe reloads, with optional back-mixing correction.
-* **Buffer subtraction** using matched injections or fitted buffer-background models.
-* **Analysis Result exporter** for exporting fitted parameters and uncertainties as CSV or TSV tables.
+`.ftxtc` is the current native FT-ITC Analysis project format. It preserves imported data, metadata, processing state, fit results, uncertainty data, advanced-analysis outputs, and comments in a portable project package. `.ftitc` is the legacy project format and remains supported for import; saving a legacy project creates a current `.ftxtc` project.
 
-FT-ITC Analysis also supports derived analyses for temperature dependence, salt or ionic-strength effects, and buffer protonation contributions when the required metadata are available.
+Raw input files are read but not modified. Save the project when you need to preserve processing settings and analysis results independently of the original input-file location.
 
-### Why this workflow is useful
+## Additional tools
 
-FT-ITC Analysis is designed to make ITC data processing and analysis less dependent on a specific instrument computer or vendor software installation. You can work with your data on your own machine, which is useful when preparing figures, checking results before a meeting, or continuing analysis away from the laboratory.
+* **Experiment Designer** for exploring concentrations, injection schedules, models, synthetic noise, and tandem designs before data collection.
+* **Experiment Merger** for combining tandem titration segments and applying standard or back-mixing concentration bookkeeping.
+* **Buffer Subtraction** for subtracting matched, linear, or exponential-decay background estimates from a reference experiment.
+* **Analysis Result Exporter** for configurable summary or replicate-level CSV/TSV tables with uncertainty columns.
+* **Supporting Figure** for arranging multiple final figures or result figures into a publication-oriented PDF canvas.
 
-The same workflow also helps when data come from different instruments, sites, or export pipelines. Keeping processing, integration, fitting, and figure generation in one application makes it easier to compare experiments consistently across conditions and across projects.
+## Online checks and privacy
 
-<!-- Wiki edit connectivity check: 2026-08-11 -->
+Experiment data stay on the local computer. The application may contact the FT-ITC online resources on launch for version information and citation metadata when **Check for updates and online resources on launch** is enabled in Preferences. Disable that preference to prevent launch-time checks; the application continues with local or default metadata when checks are disabled or unavailable.
+
+## Where to start
+
+* [Getting Started](Getting-Started)
+* [Using the Software](Using-the-Software)
+* [Implementation Details](Implementation-Details)
+* [How to Reference](How-to-Reference)
