@@ -1,8 +1,16 @@
 # Implementation Details
 
-This page describes the numerical methods currently implemented by FT-ITC Analysis. Code fragments are simplified pseudocode derived from the application source; they are not a public programming API. UI validation, cancellation, persistence, recovery, and platform-specific exception handling are omitted unless they affect the calculation.
+This page describes the numerical methods and state transformations implemented by FT-ITC Analysis. It is technical documentation, not a public API, SDK, or compatibility contract. Code fragments are simplified pseudocode derived from the application source; they omit UI validation, cancellation, recovery, and platform-specific exception handling unless those details affect the calculation.
+
+Verified against FT-ITC Analysis 1.4.3 at commit `7a19b583468b4b087e130e4b27c8140cd428339a` on 2026-08-23. The details below describe that verification point; implementation and persisted-format behavior can change in later commits.
 
 The current implementation is organized around an `ExperimentData` object, a `DataProcessor`, model-specific analysis classes, `GlobalSolution`/`AnalysisResult` objects, and the native FTXTC persistence layer.
+
+## Visible controls and compatibility state
+
+The cross-platform Processing inspector currently exposes spline, polynomial, and segmented baselines, a time-offset integration editor, and a **Fit Peaks** action. The core processor also has compatibility state that is not a separate current user-facing choice. In particular, `IntegrationLengthMode` contains `Time`, `Factor`, and `Fit`: normal editing uses time offsets; factor-based processing remains supported for copied or persisted processor state; and `Fit` is a transient peak-fitting workflow that is normalized back to `Time` after fitting and is written as time in the current FTXTC state. Treat these enum values as implementation state rather than a public UI/API contract.
+
+The current analysis picker exposes **One-Set-Of-Sites**, **Two-Sets-Of-Sites**, **Competitive Binding**, and **Dissociation**. The core enum, model factory, and persistence registry retain additional model identifiers (including sequential binding, proline isomerization, two competing sites, and syringe-concentration uncertainty) for internal, legacy, or compatibility paths; those are not current picker choices.
 
 ## Baseline Correction
 
@@ -24,11 +32,13 @@ The spline interpolator places representative control points in the initial-dela
 * Balanced places one or two points depending on the fraction of the scope occupied by the integration region.
 * Dense increases the count as more of the injection scope remains available for baseline estimation, with the implementation’s configured maximum.
 
-Representative control-point values use one of three handle modes:
+Representative control-point values use one of three core handle modes:
 
 * **Mean:** arithmetic mean of the available baseline samples.
 * **Median:** median of the available baseline samples.
 * **Min volatility:** volatility-weighted average of the available samples.
+
+The current Preferences UI exposes Mean and Median. Min volatility remains a persisted/core compatibility option and is not a current cross-platform preference choice.
 
 When **Linear** interpolation is selected, the baseline is the piecewise-linear interpolation of the control points. **Smooth** interpolation uses a cubic Hermite spline. Its slopes are estimated from a curvature-penalized guide spline and are replaced by the exact segment slope for control-point pairs explicitly marked as linear.
 
@@ -96,11 +106,11 @@ The raw integrated area is stored separately from the optional buffer-subtracted
 
 ### Integration length modes
 
-The processor supports time-based, factor-based, and fit-based integration lengths.
+The core processor supports three states, but they do not have equal UI or persistence status:
 
-* **Time:** clamps a requested end offset between the integration start and the injection delay.
-* **Factor:** estimates a peak end offset from injection shape descriptors and scales it by the requested factor. The estimator uses local peak amplitude, noise, a fitted/estimated decay timescale, and a global timescale to keep the result within configured bounds.
-* **Fit:** iteratively fits injection peak offsets. The data processor limits the peak-fit pass count and records whether the fitted regions changed or converged.
+* **Time:** the normal editable end offset. The value is clamped between the integration start and the injection delay.
+* **Factor:** estimates a peak end offset from injection shape descriptors and scales it by the requested factor. The estimator uses local peak amplitude, noise, a fitted/estimated decay timescale, and a global timescale to keep the result within configured bounds. This state is used by compatibility/copy workflows and can be restored from FTXTC processor state; the current Processing inspector does not provide a standalone mode selector.
+* **Fit:** runs the processor’s iterative peak-end estimator. It is an internal workflow state, not a current persistent user choice; the UI’s **Fit Peaks** action performs the fit and returns the processor to time mode, while current FTXTC writing serializes this state as time.
 
 Integration start times are also clamped so that they remain inside the preceding data scope and leave at least the minimum integration interval.
 
@@ -160,14 +170,14 @@ If the nonlinear fit fails, the model becomes unavailable for the target while t
 
 ## Models and Fitting
 
-The model-selection list currently contains four models:
+The current model-selection list contains four models:
 
 * One-Set-Of-Sites.
 * Two-Sets-Of-Sites.
 * Competitive Binding.
 * Dissociation.
 
-Other model types remain represented by the core enum for compatibility or future work but are not returned by the current model-selection factory.
+Additional models remain represented by the core enum, model factory, and persistence registry for internal, legacy, or compatibility paths, but are not returned by the current model-picker list.
 
 ### Loss function
 
@@ -293,7 +303,7 @@ The solver can use Nelder-Mead or Levenberg-Marquardt optimization, subject to t
 
 ## Multiple Experiments and Global Fitting
 
-Multiple-experiment analysis constructs a global model containing the included experiments. Each member has its own experiment-specific data and solution, while selected parameters can be shared, fixed, or left free through global constraints.
+Multiple-experiment analysis constructs a global model containing the included experiments. Each member has its own experiment-specific data and solution. Supported parameter relationships can remain member-specific, use one common value, or follow a temperature-dependent relationship. **Locked** fixes an exposed value separately from those relationships.
 
 Global model clones preserve the model options and experiment inputs needed for each repeated fit. Temperature-dependent relationships are represented in the global parameter state when the selected model exposes them.
 
