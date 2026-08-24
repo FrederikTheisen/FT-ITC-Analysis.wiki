@@ -2,7 +2,7 @@
 
 This page describes the numerical methods and state transformations implemented by FT-ITC Analysis. It is technical documentation, not a public API, SDK, or compatibility contract. Code fragments are simplified pseudocode derived from the application source; they omit UI validation, cancellation, recovery, and platform-specific exception handling unless those details affect the calculation.
 
-Verified against FT-ITC Analysis 1.4.3 at commit `7a19b583468b4b087e130e4b27c8140cd428339a` on 2026-08-23. The details below describe that verification point; implementation and persisted-format behavior can change in later commits.
+Verified against FT-ITC Analysis 1.4.3 at commit `7a19b583468b4b087e130e4b27c8140cd428339a` on 2026-08-24. The details below describe that verification point; implementation and persisted-format behavior can change in later commits.
 
 The current implementation is organized around an `ExperimentData` object, a `DataProcessor`, model-specific analysis classes, `GlobalSolution`/`AnalysisResult` objects, and the native FTXTC persistence layer.
 
@@ -116,27 +116,64 @@ Integration start times are also clamped so that they remain inside the precedin
 
 ### Integrated-heat uncertainty
 
-The injection error estimate is derived from corrected baseline points surrounding the integration region and from corrected samples inside the integration region. The baseline noise scale is robustly estimated from the median absolute deviation:
+The injection error estimate is derived from baseline-corrected power samples surrounding the integration region and from the number of corrected samples inside it. For injection `i`, the surrounding window starts at the preceding injection's integration end, or at time zero for the first injection, and ends at `injection.Time + injection.Delay`. The start can move earlier to retain at least 10 seconds before the current integration start. Samples inside the current integration region are excluded, while the exclusion end is shortened when necessary to retain the final 10 seconds of the injection scope.
+
+Let `p_j` be the `N_B` surrounding baseline-corrected power samples. The implementation obtains a robust preliminary scale from their median absolute deviation:
 
 ```text
-sigma0 = 1.4826 * median(abs(baselinePower - median(baselinePower)))
+m      = median(p_j)
+MAD    = median(abs(p_j - m))
+sigma0 = 1.4826 * MAD
 cap    = 6 * sigma0
+
+p_j,c^2 = min(p_j^2, cap^2)
+sigma_P = sqrt(sum(p_j,c^2) / (N_B - 1))
 ```
 
-The baseline samples are capped at this scale when calculating the RMS noise `sigma_p`. An AR(1)-style autocorrelation factor is estimated from the surrounding baseline points. If `dt` is the sampling interval, `n_int` is the number of integrated samples, `n_before` and `n_after` are the surrounding baseline counts, and `T_int` is the integration length, the implementation combines:
+If `sigma0` is zero, the code floors it at `1e-12` before applying the cap. Capping affects the RMS power-noise calculation only; it neither removes points from processing nor changes the integrated heat.
+
+The lag-one correlation estimate uses adjacent surrounding samples. A pair contributes to the numerator only when its time separation is no greater than `2 * dt`, where `dt` is the experiment sampling interval:
 
 ```text
-sumVarInt = AR1SumVarianceFactor(n_int, autocorrelation)
-sigma_q_int = sigma_p * dt * sqrt(sumVarInt)
+r1 = sum(p_j * p_j-1 for j = 2 ... N_B and timeGap_j <= 2 * dt)
+     / sum(p_j^2 for j = 2 ... N_B)
+```
 
-sumVarBaseline = AR1SumVarianceFactor(n_before, autocorrelation)
-                + AR1SumVarianceFactor(n_after, autocorrelation)
-sigma_q_bl = sigma_p * sqrt(sumVarBaseline) / baselineCount * T_int
+The result is clamped to `[-0.999, 0.85]`. The variance factor for a sum of `n` samples with AR(1)-style correlation `r` is:
+
+```text
+V(n, r) = n + 2 * sum((n - k) * r^k, k = 1 ... n - 1)
+```
+
+If `n_int` is the number of samples strictly inside the integration region, `n_before` and `n_after` are the surrounding counts on either side of the excluded region, and `T_int` is the integration length, the two heat-error contributions are:
+
+```text
+sigma_q_int = sigma_P * dt * sqrt(V(n_int, r1))
+
+sigma_q_bl = sigma_P * T_int / N_B
+             * sqrt(V(n_before, r1) + V(n_after, r1))
 
 sigma_q = sqrt(sigma_q_int^2 + sigma_q_bl^2)
+
+injectedAmount = syringeConcentration * injectionVolume
+sigma_DeltaH   = sigma_q / injectedAmount
 ```
 
-Insufficient baseline or integration samples produce no usable error estimate rather than a fabricated precision. The stored error is propagated to result tables, error bars, confidence-band calculations, and optional fit weighting.
+`sigma_q_int` is the noise accumulated across the integration samples. `sigma_q_bl` is uncertainty in the estimated baseline level applied across the integration duration. They are treated as independent and combined in quadrature. Division by the injected amount converts the heat error to the molar-heat standard deviation displayed as a ±1 SD error bar.
+
+When `r1` is zero, `V(n, 0) = n`, giving the ordinary square-root accumulation for independent samples. Positive lag-one correlation increases the variance factor. Longer regions generally increase both terms, while more surrounding baseline samples reduce the baseline-level contribution.
+
+The estimator returns and stores zero when fewer than two surrounding baseline points or fewer than two integrated samples are available. Integrated-heat readers likewise have no thermogram from which to derive this estimate. A stored zero therefore means that a processing-derived error may be unavailable, not that physical uncertainty is zero.
+
+When buffer subtraction is applied, `FloatWithError` subtraction combines the target and reference standard deviations as:
+
+```text
+sigma_subtracted = sqrt(sigma_target^2 + sigma_reference^2)
+```
+
+This assumes independent target and reference errors. The resulting errors are available to graphs, tables, and optional fit weighting. They do not include concentration uncertainty, model-parameter uncertainty, confidence bands, processing-choice uncertainty, calibration error, or other systematic effects.
+
+The equations above document FT-ITC Analysis rather than a published standard. For ITC integration context, see [Keller et al., *Analytical Chemistry* 84 (2012), 5066–5073](https://doi.org/10.1021/ac3007522) and [Scheuermann and Brautigam, *Methods* 76 (2015), 87–98](https://doi.org/10.1016/j.ymeth.2014.11.024). For statistical background, see [Rousseeuw and Croux, *JASA* 88 (1993), 1273–1283](https://doi.org/10.1080/01621459.1993.10476408) on robust scale estimation and [Bartlett, *JRSS B* 8 (1946), 27–41](https://doi.org/10.2307/2983611) on autocorrelated time series.
 
 ## Buffer Subtraction
 
